@@ -39,6 +39,14 @@ public final class Lang {
         put("Outer skin layer", "Capa exterior", "Внешний слой"); put("Copy username", "Copiar nombre", "Копировать имя");
         put("Done", "Listo", "Готово"); put("Reset position", "Restablecer posición", "Сбросить позицию");
         put("Elements", "Elementos", "Элементы");
+        put("Nothing to lower: already at these values", "Nada que reducir: ya está así", "Уже стоят эти значения");
+        put("Video settings changed", "Ajustes de vídeo cambiados", "Изменено настроек графики");
+        put("Paused", "En pausa", "Пауза"); put("Connecting...", "Conectando...", "Подключение...");
+        put("Nothing playing", "No suena nada", "Ничего не играет");
+        put("Can't read Spotify", "No se puede leer Spotify", "Нет доступа к Spotify");
+        put("Needs Windows 10 or newer", "Requiere Windows 10 o posterior", "Нужна Windows 10 или новее");
+        put("Allow control of Spotify in macOS", "Permite controlar Spotify en macOS", "Разрешите управление Spotify в macOS");
+        put("Install playerctl to use this", "Instala playerctl para usarlo", "Установите playerctl");
         put("Welcome back", "Hola de nuevo", "С возвращением"); put("modules active", "módulos activos", "модулей включено");
         put("opens this menu", "abre este menú", "открывает меню");
         put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");

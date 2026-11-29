@@ -16,12 +16,16 @@ public final class HudElement extends Module {
     public float lastX, lastY, lastW, lastH;
 
     public HudElement(String id, String name, String description, boolean enabled, float x, float y) {
+        this(id, name, description, enabled, x, y, new Setting.Tint("color", "Color"));
+    }
+
+    public HudElement(String id, String name, String description, boolean enabled, float x, float y, Setting.Tint colour) {
         super(id, name, description, Category.HUD, enabled);
         fx = defX = x; fy = defY = y;
         scale = add(new Setting.Slider("scale", "Scale", 1, 0.5, 2.5, 0.05));
         opacity = add(new Setting.Slider("opacity", "Opacity", 0.9, 0.15, 1, 0.05));
         background = add(new Setting.Toggle("background", "Background", true));
-        tint = add(new Setting.Tint("color", "Color"));
+        tint = add(colour);
     }
 
     public void setPosition(float x, float y) { fx = clamp(x); fy = clamp(y); }

@@ -1,6 +1,7 @@
 package dev.nexora.forge;
 
 import dev.nexora.core.gui.Canvas;
+import dev.nexora.core.gui.QuadBatch;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import net.minecraft.client.Minecraft;
@@ -9,6 +10,9 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
@@ -21,16 +25,13 @@ final class McCanvas extends Canvas {
     /** The vanilla font is wider than Inter, so it is drawn slightly smaller to keep layouts intact. */
     private static final float FONT_DIVISOR = 10f;
 
-    private static final class Gradient extends Gui {
-        void draw(int x1, int y1, int x2, int y2, int top, int bottom) { drawGradientRect(x1, y1, x2, y2, top, bottom); }
-    }
-
     private final Minecraft mc = Minecraft.getMinecraft();
-    private final Gradient gradients = new Gradient();
+    private final QuadBatch batch = new QuadBatch();
     private final Deque<int[]> clips = new ArrayDeque<int[]>();
     private float k = 1;
 
     void begin(float unit) {
+        batch.clear();
         k = unit;
         px = 1 / unit;
         float inverse = 1f / new ScaledResolution(mc).getScaleFactor();
@@ -40,6 +41,7 @@ final class McCanvas extends Canvas {
     }
 
     void end() {
+        flush();
         clips.clear();
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
         GlStateManager.enableAlpha();
@@ -57,20 +59,43 @@ final class McCanvas extends Canvas {
     private int snap(float v) { return Math.round(v * k); }
 
     @Override public void rect(float x, float y, float w, float h, int argb) {
-        if ((argb >>> 24) == 0) return;
-        int x1 = snap(x), y1 = snap(y), x2 = snap(x + w), y2 = snap(y + h);
-        if (x2 > x1 && y2 > y1) Gui.drawRect(x1, y1, x2, y2, argb);
+        batch.add(snap(x), snap(y), snap(x + w), snap(y + h), argb, argb);
     }
 
     @Override public void gradient(float x, float y, float w, float h, int top, int bottom) {
+        batch.add(snap(x), snap(y), snap(x + w), snap(y + h), top, bottom);
+    }
+
+    /** Draws the waiting rectangles in one call. Used before anything else draws, to keep the order. */
+    private void flush() {
+        if (batch.isEmpty()) return;
+        int[] q = batch.take();
         prepare();
-        gradients.draw(snap(x), snap(y), snap(x + w), snap(y + h), top, bottom);
-        prepare();
+        GlStateManager.disableTexture2D();
+        GlStateManager.shadeModel(GL11.GL_SMOOTH);
+        Tessellator tessellator = Tessellator.getInstance();
+        WorldRenderer buffer = tessellator.getWorldRenderer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < q.length; i += QuadBatch.STRIDE) {
+            vertex(buffer, q[i], q[i + 3], q[i + 5]);
+            vertex(buffer, q[i + 2], q[i + 3], q[i + 5]);
+            vertex(buffer, q[i + 2], q[i + 1], q[i + 4]);
+            vertex(buffer, q[i], q[i + 1], q[i + 4]);
+        }
+        tessellator.draw();
+        GlStateManager.shadeModel(GL11.GL_FLAT);
+        GlStateManager.enableTexture2D();
+        GlStateManager.color(1f, 1f, 1f, 1f);
+    }
+
+    private static void vertex(WorldRenderer buffer, int x, int y, int argb) {
+        buffer.pos(x, y, 0).color(argb >> 16 & 255, argb >> 8 & 255, argb & 255, argb >>> 24).endVertex();
     }
 
     @Override public void text(String s, float x, float y, float size, int argb) {
         // The vanilla renderer treats near-zero alpha as opaque.
         if ((argb >>> 24) < 8 || s.isEmpty()) return;
+        flush();
         prepare();
         if (smooth.draw(s, x * k, y * k, size * k, argb)) {
             prepare();
@@ -92,6 +117,7 @@ final class McCanvas extends Canvas {
     }
 
     @Override public void pushClip(float x, float y, float w, float h) {
+        flush();
         int[] box = {snap(x), snap(y), snap(x + w), snap(y + h)};
         int[] parent = clips.peek();
         if (parent != null) {
@@ -103,6 +129,7 @@ final class McCanvas extends Canvas {
     }
 
     @Override public void popClip() {
+        flush();
         clips.pop();
         if (clips.isEmpty()) GL11.glDisable(GL11.GL_SCISSOR_TEST);
         else scissor(clips.peek());
@@ -123,6 +150,7 @@ final class McCanvas extends Canvas {
             if (info != null) skin = info.getLocationSkin();
         }
         if (skin == null) return false;
+        flush();
         prepare();
         mc.getTextureManager().bindTexture(skin);
         GlStateManager.color(1f, 1f, 1f, 1f);
@@ -136,6 +164,7 @@ final class McCanvas extends Canvas {
         AbstractClientPlayer player = mc.thePlayer;
         if (player == null) return;
         int arm = "slim".equals(player.getSkinType()) ? 3 : 4;
+        flush();
         prepare();
         mc.getTextureManager().bindTexture(player.getLocationSkin());
         GlStateManager.color(1f, 1f, 1f, 1f);

@@ -9,6 +9,8 @@ import dev.nexora.core.Module;
 import dev.nexora.core.VideoOptions.Option;
 import dev.nexora.core.fx.*;
 import dev.nexora.core.gui.*;
+import dev.nexora.core.hud.*;
+import dev.nexora.core.media.*;
 import java.nio.file.*;
 import java.util.*;
 
@@ -43,11 +45,15 @@ final class FeatureTest {
         FakeVideo() {
             values.put(Option.RENDER_DISTANCE, 16); values.put(Option.PARTICLES, 0); values.put(Option.GRAPHICS, 1);
             values.put(Option.SMOOTH_LIGHTING, 2); values.put(Option.ENTITY_SHADOWS, 1); values.put(Option.CLOUDS, 2);
+            values.put(Option.VSYNC, 1); values.put(Option.FRAME_LIMIT, 60); values.put(Option.ENTITY_DISTANCE, 100);
+            values.put(Option.BIOME_BLEND, 2); values.put(Option.TRANSPARENCY, 1);
         }
         public boolean supports(Option o) { return o != Option.ENTITY_SHADOWS; }
         public int read(Option o) { return values.get(o); }
         public void write(Option o, int v) { values.put(o, v); writes++; }
-        public int lowest(Option o) { return o == Option.PARTICLES ? 2 : 0; }
+        public int lowest(Option o) {
+            return o == Option.PARTICLES ? 2 : o == Option.FRAME_LIMIT ? 260 : o == Option.ENTITY_DISTANCE ? 50 : 0;
+        }
         public void applied(Set<Option> changed) { reloads++; }
     }
 
@@ -56,6 +62,8 @@ final class FeatureTest {
     static void run(CoreTest.Fake fake, NexoraScreen ui, Nexora uiState) throws Exception {
         bodyEffects(fake);
         swordParticles(fake);
+        nowPlaying(fake);
+        speed(fake);
         world(fake);
         suppression();
         video(fake);
@@ -210,6 +218,124 @@ final class FeatureTest {
         }
         w.modules.get("fps_boost").enabled = true;
         check("paused effects keep originals", !fx.replaces(WorldEffects.Vanilla.CRIT, 1, 65, 3));
+    }
+
+    private static void nowPlaying(CoreTest.Fake fake) throws Exception {
+        long t = 1_000_000;
+        String line = "Playing\t61.5\t200\t" + base64("Caf\u00e9 \u00a7cSong") + "\t" + base64("\u041c\u0443\u0437\u044b\u043a\u0430");
+        NowPlaying w = MediaReader.windows(line, t);
+        check("windows reading", w.status == NowPlaying.Status.PLAYING && w.title.equals("Caf\u00e9 cSong")
+                && w.artist.equals("\u041c\u0443\u0437\u044b\u043a\u0430") && w.position == 61.5 && w.duration == 200);
+        check("position runs while playing", Math.abs(w.positionAt(t + 2000) - 63.5) < 1e-9);
+        check("stale reading stops counting", w.positionAt(t + 90_000) == 66.5);
+        NowPlaying paused = MediaReader.windows(line.replace("Playing", "Paused"), t);
+        check("paused stays put", paused.positionAt(t + 3000) == 61.5);
+        check("windows none and error", MediaReader.windows("none", t).status == NowPlaying.Status.NOTHING
+                && MediaReader.windows("error", t).status == NowPlaying.Status.UNAVAILABLE);
+        check("noise ignored", MediaReader.windows("WARNING: something", t) == null
+                && MediaReader.windows("Playing\t1\t2\t!!\t??", t) == null);
+        check("stopped is nothing", MediaReader.windows(line.replace("Playing", "Stopped"), t).status == NowPlaying.Status.NOTHING);
+        NowPlaying mac = MediaReader.mac("playing\t12,5\t185000\tSong, Part 2\tArtist", t);
+        check("mac reading", mac.position == 12.5 && Math.abs(mac.duration - 185) < 1e-9 && mac.title.equals("Song, Part 2"));
+        NowPlaying linux = MediaReader.linux("Paused\t5000000\t240000000\tTrack\tBand", t);
+        check("linux reading", Math.abs(linux.position - 5) < 1e-9 && Math.abs(linux.duration - 240) < 1e-9);
+        check("linux missing numbers", MediaReader.linux("Playing\t\t\tTrack\tBand", t).duration == 0);
+        check("position never passes the end", new NowPlaying(NowPlaying.Status.PLAYING, "a", "b", 999, 100, t).positionAt(t + 4000) == 100);
+        check("time text", NowPlaying.time(65).equals("1:05") && NowPlaying.time(3725).equals("1:02:05"));
+
+        // The real process handling, with a stand-in for the helper program.
+        List<String> noises = new ArrayList<>();
+        if (!System.getProperty("os.name").startsWith("Windows")) {
+            waitFor(new SystemMediaSource(SystemMediaSource.Os.LINUX,
+                    List.of("sh", "-c", "printf 'Playing\\t1000000\\t9000000\\tOne\\tTwo\\n'"), noises::add),
+                    NowPlaying.Status.PLAYING, "polled helper");
+            waitFor(new SystemMediaSource(SystemMediaSource.Os.LINUX, List.of("sh", "-c", "exit 1"), noises::add),
+                    NowPlaying.Status.NOTHING, "player closed");
+            waitFor(new SystemMediaSource(SystemMediaSource.Os.LINUX, List.of("/no/such/helper"), noises::add),
+                    NowPlaying.Status.UNAVAILABLE, "helper missing");
+            waitFor(new SystemMediaSource(SystemMediaSource.Os.WINDOWS,
+                    List.of("sh", "-c", "cat >/dev/null; echo '" + line.replace("\t", "'\"$(printf '\\t')\"'") + "'; sleep 2"), noises::add),
+                    NowPlaying.Status.PLAYING, "streaming helper gets the script");
+            waitFor(new SystemMediaSource(SystemMediaSource.Os.WINDOWS, List.of("sh", "-c", "cat >/dev/null; echo error"), noises::add),
+                    NowPlaying.Status.UNAVAILABLE, "streaming helper failure");
+        }
+
+        Nexora n = new Nexora(fake, Files.createTempDirectory("nexora-music"), s -> { });
+        int[] asked = {0};
+        NowPlaying[] now = {NowPlaying.of(NowPlaying.Status.NOTHING)};
+        n.media = new MediaSource() {
+            public NowPlaying current() { asked[0]++; return now[0]; }
+            public String help() { return "help"; }
+        };
+        for (var e : n.modules.hud()) e.enabled = false;
+        HudRenderer hud = new HudRenderer(n);
+        HudElement music = (HudElement) n.modules.get("spotify");
+        check("spotify green by default", music.tint.resolve(0xFF123456) == 0xFF1ED760);
+        List<String> words = new ArrayList<>();
+        Canvas canvas = new CoreTest.Rec() {
+            @Override public void text(String value, float x, float y, float size, int argb) {
+                super.text(value, x, y, size, argb);
+                words.add(value);
+            }
+        };
+        hud.render(canvas, 480, 270, 0.016f, 5000);
+        check("off means nothing runs", asked[0] == 0);
+        music.enabled = true;
+        hud.render(canvas, 480, 270, 0.016f, 5000);
+        check("honest idle text", asked[0] == 1 && words.contains("Nothing playing"));
+        now[0] = new NowPlaying(NowPlaying.Status.PLAYING, "Real Song", "Real Artist", 30, 200, System.currentTimeMillis());
+        words.clear();
+        hud.render(canvas, 480, 270, 0.016f, 5016);
+        check("shows the track", words.containsAll(List.of("Real Song", "Real Artist", "3:20")) && music.lastH == 44);
+        ((Setting.Toggle) music.setting("hide")).value = true;
+        now[0] = NowPlaying.of(NowPlaying.Status.NOTHING);
+        words.clear();
+        hud.render(canvas, 480, 270, 0.016f, 5032);
+        check("can hide when idle", words.isEmpty() && music.lastW == 0);
+    }
+
+    private static String base64(String s) {
+        return Base64.getEncoder().encodeToString(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static void waitFor(SystemMediaSource source, NowPlaying.Status wanted, String name) throws Exception {
+        NowPlaying.Status seen = null;
+        for (int i = 0; i < 300; i++) {
+            seen = source.current().status;
+            if (seen == wanted) break;
+            Thread.sleep(10);
+        }
+        check(name + " (" + seen + ")", seen == wanted);
+    }
+
+    private static void speed(CoreTest.Fake fake) throws Exception {
+        var batch = new dev.nexora.core.gui.QuadBatch();
+        batch.add(0, 0, 0, 5, -1, -1);
+        batch.add(0, 0, 5, 5, 0, 0);
+        check("empty rectangles skipped", batch.isEmpty());
+        for (int i = 0; i < 5000; i++) batch.add(i, 10, i + 2, 12 + i % 3, 0xFF000000 | i, 0x80000000 | i);
+        check("batch bounds", batch.count() == 5000 && batch.left() == 0 && batch.top() == 10
+                && batch.right() == 5001 && batch.bottom() == 14);
+        int[] taken = batch.take();
+        check("batch keeps order", taken.length == 30_000 && taken[0] == 0 && taken[4999 * 6] == 4999
+                && taken[1 * 6 + 4] == (0xFF000000 | 1) && batch.isEmpty());
+        batch.add(7, 8, 9, 10, -1, -1);
+        check("batch reuse resets bounds", batch.left() == 7 && batch.bottom() == 10 && taken[0] == 0);
+
+        // A player already on low graphics, but capped by VSync and a 60 FPS limit.
+        Nexora n = new Nexora(fake, Files.createTempDirectory("nexora-speed"), s -> { });
+        FakeVideo game = new FakeVideo();
+        for (Option o : Option.values()) game.values.put(o, o == Option.PARTICLES ? 2 : o == Option.ENTITY_DISTANCE ? 50 : 0);
+        game.values.put(Option.RENDER_DISTANCE, 4); game.values.put(Option.VSYNC, 1); game.values.put(Option.FRAME_LIMIT, 60);
+        Map<Option, Integer> own = new EnumMap<>(game.values);
+        VideoOverrides video = new VideoOverrides(n, game, Files.createTempDirectory("nexora-speed-video"), s -> { });
+        n.modules.get("fps_boost").enabled = true;
+        settle(video);
+        check("boost removes the frame caps", game.values.get(Option.VSYNC) == 0 && game.values.get(Option.FRAME_LIMIT) == 260);
+        check("boost counts real changes", n.videoChanges == 2);
+        n.modules.get("fps_boost").enabled = false;
+        settle(video);
+        check("caps come back", game.values.equals(own) && n.videoChanges == 0);
     }
 
     private static void max(Nexora w, WorldEffects fx, WorldEffects.Self self, WorldScene scene) {

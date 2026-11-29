@@ -70,6 +70,8 @@ public final class Modules {
 
         m = module("fps_boost", "FPS Boost (Potato Mode)", "Lowers video settings; restores them when off", Category.VISUALS);
         m.add(slider("distance", "Render distance (max)", 6, 2, 12, 1));
+        m.add(new Setting.Toggle("uncap", "VSync off, no FPS limit", true));
+        m.add(new Setting.Toggle("details", "Less world detail", true));
         m.add(new Setting.Toggle("particles", "Minimal particles", true));
         m.add(new Setting.Toggle("graphics", "Fast graphics", true));
         m.add(new Setting.Toggle("lighting", "Smooth lighting off", true));
@@ -137,6 +139,15 @@ public final class Modules {
         k.add(new Setting.Toggle("sprint", "Sprint indicator", false));
         k.add(new Setting.Toggle("sneak", "Sneak indicator", false));
         k.add(new Setting.Toggle("clicks", "CPS on mouse buttons", true));
+        // Starts in a familiar music green; it can be changed or set to follow the theme.
+        HudElement music = new HudElement("spotify", "Spotify", "The song playing in your Spotify app", false,
+                0.5f, 0.02f, new Setting.Tint("color", "Color", 0x1ED760));
+        all.add(music);
+        music.add(new Setting.Toggle("artist", "Artist", true));
+        music.add(new Setting.Toggle("progress", "Progress bar", true));
+        music.add(new Setting.Toggle("bars", "Moving bars", true));
+        music.add(new Setting.Toggle("hide", "Hide when nothing plays", false));
+
         HudElement p = element("player_hud", "Player HUD", "Your avatar and selected details", false, 0.99f, 0.02f);
         p.add(new Setting.Toggle("health", "Health", true));
         p.add(new Setting.Toggle("ping_line", "Ping", true));

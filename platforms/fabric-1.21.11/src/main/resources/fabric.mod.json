@@ -7,6 +7,7 @@
   "authors": ["NEXORA"],
   "license": "All-Rights-Reserved",
   "environment": "client",
+  "accessWidener": "nexora.accesswidener",
   "icon": "assets/nexora/icon.png",
   "entrypoints": { "client": ["dev.nexora.fabric.NexoraClient"] },
   "depends": {

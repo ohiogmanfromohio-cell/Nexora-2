@@ -48,6 +48,15 @@ public final class VideoOverrides {
             if (boost.on("lighting")) want.put(Option.SMOOTH_LIGHTING, 0);
             if (boost.on("shadows")) want.put(Option.ENTITY_SHADOWS, 0);
             if (boost.on("clouds")) want.put(Option.CLOUDS, 0);
+            if (boost.on("uncap")) {
+                want.put(Option.VSYNC, 0);
+                want.put(Option.FRAME_LIMIT, 0);
+            }
+            if (boost.on("details")) {
+                want.put(Option.ENTITY_DISTANCE, 0);
+                want.put(Option.BIOME_BLEND, 0);
+                want.put(Option.TRANSPARENCY, 0);
+            }
         }
         if (nx.modules.get("no_clouds").enabled) want.put(Option.CLOUDS, 0);
         for (Option o : Option.values()) if (!video.supports(o)) want.remove(o);
@@ -90,6 +99,9 @@ public final class VideoOverrides {
             }
         }
         if (restored) save();
+        int differing = 0;
+        for (Map.Entry<Option, Integer> e : originals.entrySet()) if (video.read(e.getKey()) != e.getValue()) differing++;
+        nx.videoChanges = differing;
         if (!changed.isEmpty()) video.applied(changed);
     }
 

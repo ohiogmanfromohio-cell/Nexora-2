@@ -17,7 +17,7 @@ public final class CoreTest {
     }
 
     /** Records draw calls; text is measured as 0.55 em per character. */
-    static final class Rec extends Canvas {
+    static class Rec extends Canvas {
         record T(String s, float x, float y) { }
         final List<T> texts = new ArrayList<>();
         int rects, clips;

@@ -3,6 +3,7 @@ package dev.nexora.core.hud;
 import dev.nexora.core.*;
 import dev.nexora.core.Platform.Input;
 import dev.nexora.core.gui.Canvas;
+import dev.nexora.core.media.NowPlaying;
 import java.util.List;
 
 /** Draws HUD widgets in-game and in the editor. Strings are rebuilt only when their value changes. */
@@ -24,6 +25,10 @@ public final class HudRenderer {
 
     public List<HudElement> elements() { return elements; }
 
+    private NowPlaying music = NowPlaying.of(NowPlaying.Status.CONNECTING);
+    /** The HUD editor shows hidden widgets so they can still be placed. */
+    boolean editing;
+
     /** @param editing draw every enabled element even without a world */
     public void render(Canvas c, float sw, float sh, float dt, long nowMs) {
         float k = 1 - (float) Math.exp(-Math.min(dt, 0.1f) * 22);
@@ -37,6 +42,14 @@ public final class HudRenderer {
         for (int i = 0; i < elements.size(); i++) {
             HudElement e = elements.get(i);
             if (!e.enabled) continue;
+            if (e.id.equals("spotify")) {
+                // Asking is what keeps the reader running, so it stops once the widget is switched off.
+                music = nx.media.current();
+                if (!editing && e.on("hide") && !music.hasTrack()) {
+                    e.lastW = e.lastH = 0;
+                    continue;
+                }
+            }
             float s = e.scale.f();
             float w = width(c, e) * s, h = height(e) * s;
             float x = Math.max(0, sw - w) * e.fx, y = Math.max(0, sh - h) * e.fy;
@@ -73,6 +86,7 @@ public final class HudRenderer {
         switch (e.id) {
             case "coords": return Math.max(72, 24 + Math.max(c.textWidth(xS, 9), Math.max(c.textWidth(yS, 9), c.textWidth(zS, 9))));
             case "keystrokes": return 70;
+            case "spotify": return 160;
             case "player_hud": return Math.max(110, 42 + c.textWidth(nx.platform.username(), 9));
             default: return 34 + c.textWidth(value(e), 9);
         }
@@ -81,6 +95,7 @@ public final class HudRenderer {
     private float height(HudElement e) {
         switch (e.id) {
             case "coords": return 40;
+            case "spotify": return e.on("progress") && (music.hasTrack() && music.duration > 0) ? 44 : 34;
             case "keystrokes": return 68 + (e.on("space") ? 14 : 0) + (e.on("sprint") || e.on("sneak") ? 14 : 0);
             case "player_hud": return Math.max(34, 18 + 10 * ((e.on("health") ? 1 : 0) + (e.on("ping_line") ? 1 : 0) + (e.on("facing") ? 1 : 0)));
             default: return 18;
@@ -113,6 +128,7 @@ public final class HudRenderer {
                 break;
             }
             case "keystrokes": keystrokes(c, e, x, y, s, a, col, now); break;
+            case "spotify": spotify(c, e, x, y, w, h, s, a, col, now); break;
             case "player_hud": playerHud(c, e, x, y, w, h, s, a, col); break;
             default: {
                 panel(c, e, x, y, w, h, s, a);
@@ -155,6 +171,55 @@ public final class HudRenderer {
         boolean sp = e.on("sprint"), sn = e.on("sneak");
         if (sp) key(c, e, Input.SPRINT, "SPRINT", null, x, row, sn ? half : 70 * s, 12 * s, s, a, col);
         if (sn) key(c, e, Input.SNEAK, "SNEAK", null, sp ? x + half + g : x, row, sp ? half : 70 * s, 12 * s, s, a, col);
+    }
+
+    private void spotify(Canvas c, HudElement e, float x, float y, float w, float h, float s, float a, int col, long now) {
+        panel(c, e, x, y, w, h, s, a);
+        boolean playing = music.status == NowPlaying.Status.PLAYING;
+        float tile = 22 * s, tx = x + 6 * s, ty = y + 6 * s;
+        c.round(tx, ty, tile, tile, 5 * s, Canvas.alpha(col, a * 0.22f));
+        // Decoration that shows play or pause; it does not follow the sound.
+        for (int i = 0; i < 4; i++) {
+            double wave = playing && e.on("bars") && !nx.effectsPaused()
+                    ? 0.5 + 0.5 * Math.sin((now % 100_000) / 1000.0 * (6.1 + i * 1.7) + i * 2.1) : i % 2 == 0 ? 0.25 : 0.55;
+            float bar = (float) (4 + 10 * wave) * s;
+            c.round(tx + (4.5f + i * 3.6f) * s, ty + tile - 4 * s - bar, 2.2f * s, bar, s, Canvas.alpha(col, a));
+        }
+        float left = x + 34 * s, room = w - 40 * s;
+        String title, second;
+        if (music.hasTrack()) {
+            title = music.title;
+            String artist = e.on("artist") ? music.artist : "";
+            second = music.status == NowPlaying.Status.PAUSED
+                    ? nx.lang.t("Paused") + (artist.isEmpty() ? "" : "  •  " + artist) : artist;
+        } else if (music.status == NowPlaying.Status.CONNECTING) {
+            title = "Spotify";
+            second = nx.lang.t("Connecting...");
+        } else if (music.status == NowPlaying.Status.NOTHING) {
+            title = "Spotify";
+            second = nx.lang.t("Nothing playing");
+        } else {
+            title = nx.lang.t("Can't read Spotify");
+            second = nx.lang.t(nx.media.help());
+        }
+        int white = Canvas.alpha(0xFFF0F2F8, a), muted = Canvas.alpha(0xFFB4B9CA, a);
+        if (second.isEmpty()) c.text(c.fit(title, 9 * s, room), left, y + 12 * s, 9 * s, white);
+        else {
+            c.text(c.fit(title, 9 * s, room), left, y + 7 * s, 9 * s, white);
+            c.text(c.fit(second, 7 * s, room), left, y + 19.5f * s, 7 * s, muted);
+        }
+        if (h > 38 * s && music.duration > 0) {
+            double at = music.positionAt(System.currentTimeMillis());
+            String from = NowPlaying.time(at), to = NowPlaying.time(music.duration);
+            float row = y + 32.5f * s, size = 6 * s;
+            c.text(from, x + 6 * s, row, size, muted);
+            c.text(to, x + w - 6 * s - c.textWidth(to, size), row, size, muted);
+            float barX = x + 9 * s + Math.max(c.textWidth(from, size), 14 * s);
+            float barW = x + w - 9 * s - Math.max(c.textWidth(to, size), 14 * s) - barX;
+            c.round(barX, row + 2 * s, barW, 2.5f * s, 1.2f * s, Canvas.alpha(0x44FFFFFF, a));
+            c.round(barX, row + 2 * s, Math.max(2.5f * s, barW * (float) (at / music.duration)), 2.5f * s, 1.2f * s,
+                    Canvas.alpha(col, a));
+        }
     }
 
     private void playerHud(Canvas c, HudElement e, float x, float y, float w, float h, float s, float a, int col) {

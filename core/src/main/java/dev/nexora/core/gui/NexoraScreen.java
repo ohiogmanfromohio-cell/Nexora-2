@@ -257,6 +257,13 @@ public final class NexoraScreen extends Widgets {
         return end;
     }
 
+    /** FPS Boost reports what it has actually changed, so it is clear whether it did anything. */
+    private String describe(Module m) {
+        if (!m.id.equals("fps_boost") || !m.enabled) return m.description;
+        return nx.videoChanges == 0 ? t("Nothing to lower: already at these values")
+                : t("Video settings changed") + ": " + nx.videoChanges;
+    }
+
     private float moduleCard(Module m, float x, float y, float w) {
         float t = anim("ex:" + m.id, expanded.contains(m.id) ? 1 : 0);
         float full = anim("h:" + m.id, measured.getOrDefault(m.id, 0f));
@@ -271,7 +278,7 @@ public final class NexoraScreen extends Widgets {
             c.outline(x - 1, y - 1, w + 2, h + 2, 9, Canvas.alpha(accent, Math.min(1, highlightTime)));
         if (m.enabled) c.round(x, y + 10, 2, 18, 1, accent);
         c.text(c.fit(m.name, 9.5f, w - 62), x + 10, y + 9, 9.5f, TEXT);
-        c.text(c.fit(m.description, 7.2f, w - 62), x + 10, y + 23, 7.2f, MUTED);
+        c.text(c.fit(describe(m), 7.2f, w - 62), x + 10, y + 23, 7.2f, MUTED);
         hit(x, y, w, 38, () -> { if (!expanded.remove(m.id)) expanded.add(m.id); });
         toggle(m.id, x + w - 48, y + 13, m.enabled, () -> m.enabled = !m.enabled);
         Icons.chevron(c, x + w - 13, y + 19, t, MUTED);

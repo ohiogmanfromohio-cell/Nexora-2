@@ -1,0 +1,188 @@
+package dev.nexora.core.media;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/**
+ * Asks the operating system what the Spotify app on this computer is playing. It needs no account,
+ * password or network connection, and only reads. A helper program runs only while the HUD asks:
+ * Windows PowerShell with the system media controls, AppleScript on macOS, playerctl on Linux.
+ */
+public final class SystemMediaSource implements MediaSource {
+    public enum Os { WINDOWS, MAC, LINUX }
+
+    private static final long IDLE_MS = 20_000, RETRY_MS = 15_000, POLL_MS = 1000;
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+
+    private final Os system;
+    private final List<String> command;
+    private final Consumer<String> log;
+    private volatile NowPlaying latest = NowPlaying.of(NowPlaying.Status.CONNECTING);
+    private volatile long wantedAt;
+    private volatile Process process;
+    private Thread worker;
+    private long failedAt;
+    private boolean hooked;
+
+    public SystemMediaSource(Consumer<String> log) { this(detect(), null, log); }
+
+    /** @param command replaces the helper program, for tests; null uses the real one */
+    public SystemMediaSource(Os system, List<String> command, Consumer<String> log) {
+        this.system = system;
+        this.command = command != null ? command : defaultCommand(system);
+        this.log = log;
+    }
+
+    private static Os detect() {
+        String os = java.lang.System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        return os.startsWith("windows") ? Os.WINDOWS : os.startsWith("mac") ? Os.MAC : Os.LINUX;
+    }
+
+    private static List<String> defaultCommand(Os system) {
+        if (system == Os.WINDOWS) {
+            String root = java.lang.System.getenv("SystemRoot");
+            File shell = new File(root == null ? "C:\\Windows" : root, "System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+            // The script arrives on standard input: nothing is written to disk and no policy is changed.
+            return Arrays.asList(shell.getPath(), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+                    "& ([ScriptBlock]::Create([Console]::In.ReadToEnd()))");
+        }
+        if (system == Os.MAC) return Arrays.asList("/usr/bin/osascript", "-");
+        return Arrays.asList("playerctl", "--player=spotify", "metadata", "--format",
+                "{{status}}\t{{position}}\t{{mpris:length}}\t{{title}}\t{{artist}}");
+    }
+
+    @Override public String help() {
+        if (system == Os.WINDOWS) return "Needs Windows 10 or newer";
+        if (system == Os.MAC) return "Allow control of Spotify in macOS";
+        return "Install playerctl to use this";
+    }
+
+    @Override public synchronized NowPlaying current() {
+        long now = java.lang.System.currentTimeMillis();
+        wantedAt = now;
+        if (worker == null || !worker.isAlive()) {
+            if (failedAt != 0 && now - failedAt < RETRY_MS) return latest;
+            latest = NowPlaying.of(NowPlaying.Status.CONNECTING);
+            worker = new Thread(new Runnable() {
+                @Override public void run() { work(); }
+            }, "NEXORA now playing");
+            worker.setDaemon(true);
+            worker.start();
+            hook();
+        }
+        return latest;
+    }
+
+    /** Stops the helper when the game closes. */
+    private void hook() {
+        if (hooked) return;
+        hooked = true;
+        Runtime.getRuntime().addShutdownHook(new Thread() {
+            @Override public void run() {
+                Process running = process;
+                if (running != null) running.destroy();
+            }
+        });
+    }
+
+    private boolean wanted() { return java.lang.System.currentTimeMillis() - wantedAt < IDLE_MS; }
+
+    private void work() {
+        try {
+            if (system == Os.WINDOWS) stream();
+            else poll();
+        } catch (Exception failure) {
+            log.accept("NEXORA could not read Spotify: " + failure);
+            fail();
+        } finally {
+            Process running = process;
+            if (running != null) running.destroy();
+            process = null;
+        }
+    }
+
+    private void fail() {
+        latest = NowPlaying.of(NowPlaying.Status.UNAVAILABLE);
+        synchronized (this) { failedAt = java.lang.System.currentTimeMillis(); }
+    }
+
+    /** One long-running helper that prints a line every second, since PowerShell is slow to start. */
+    private void stream() throws IOException {
+        Process running = new ProcessBuilder(command).redirectErrorStream(true).start();
+        process = running;
+        OutputStream input = running.getOutputStream();
+        try {
+            input.write(MediaScripts.WINDOWS.getBytes(UTF8));
+        } finally {
+            input.close();
+        }
+        BufferedReader lines = new BufferedReader(new InputStreamReader(running.getInputStream(), UTF8));
+        String line;
+        boolean answered = false;
+        while ((line = lines.readLine()) != null) {
+            if (!wanted()) return;
+            NowPlaying reading = MediaReader.windows(line, java.lang.System.currentTimeMillis());
+            if (reading == null) continue;
+            if (reading.status == NowPlaying.Status.UNAVAILABLE) break;
+            answered = true;
+            latest = reading;
+        }
+        if (wanted()) {
+            log.accept("NEXORA's Spotify helper stopped" + (answered ? "" : " before its first answer"));
+            fail();
+        }
+    }
+
+    /** One short helper per reading. */
+    private void poll() throws IOException, InterruptedException {
+        byte[] input = system == Os.MAC ? MediaScripts.MAC.getBytes(UTF8) : new byte[0];
+        while (wanted()) {
+            // Output goes to a file, so a slow or chatty helper can never stall on a full pipe.
+            File out = File.createTempFile("nexora-now-playing", ".txt");
+            try {
+                Process running = new ProcessBuilder(command).redirectOutput(out).redirectError(nowhere()).start();
+                process = running;
+                OutputStream stdin = running.getOutputStream();
+                stdin.write(input);
+                stdin.close();
+                // Long enough for someone to answer the macOS permission question.
+                if (!running.waitFor(60, TimeUnit.SECONDS)) throw new IOException("the helper did not answer");
+                String line = firstLine(out);
+                long now = java.lang.System.currentTimeMillis();
+                if (running.exitValue() != 0) {
+                    // playerctl exits with an error when Spotify is closed; on macOS an error means no access.
+                    if (system == Os.MAC) throw new IOException("AppleScript failed");
+                    latest = NowPlaying.of(NowPlaying.Status.NOTHING);
+                } else {
+                    NowPlaying reading = system == Os.MAC ? MediaReader.mac(line, now) : MediaReader.linux(line, now);
+                    latest = reading != null ? reading : NowPlaying.of(NowPlaying.Status.NOTHING);
+                }
+            } finally {
+                if (!out.delete()) out.deleteOnExit();
+            }
+            Thread.sleep(POLL_MS);
+        }
+    }
+
+    private static File nowhere() {
+        return new File(java.lang.System.getProperty("os.name", "").startsWith("Windows") ? "NUL" : "/dev/null");
+    }
+
+    private static String firstLine(File file) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(file), UTF8));
+        try {
+            return reader.readLine();
+        } finally {
+            reader.close();
+        }
+    }
+}

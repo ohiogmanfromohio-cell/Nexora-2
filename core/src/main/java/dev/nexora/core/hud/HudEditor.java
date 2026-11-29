@@ -28,7 +28,9 @@ public final class HudEditor extends Widgets {
         c.rect(0, 0, sw, sh, 0x66030408);
         c.rect(sw / 2, 0, c.px, sh, 0x1AFFFFFF);
         c.rect(0, sh / 2, sw, c.px, 0x1AFFFFFF);
+        hud.editing = true;
         hud.render(c, sw, sh, delta, now);
+        hud.editing = false;
         for (HudElement e : hud.elements()) {
             if (!e.enabled) continue;
             boolean sel = e == selected;

@@ -1,0 +1,35 @@
+package dev.nexora.core;
+
+/** Everything the core needs to know about the running game. Implemented by the Fabric layer. */
+public interface Platform {
+    enum Input { FORWARD, LEFT, BACK, RIGHT, JUMP, SPRINT, SNEAK, ATTACK_BUTTON, USE_BUTTON }
+
+    String username();
+    boolean inWorld();
+    /** Human-readable session, e.g. a server address or "Singleplayer". */
+    String session();
+    int fps();
+    /** Latency in ms, or -1 when unknown. */
+    int ping();
+    double x();
+    double y();
+    double z();
+    float yaw();
+    float pitch();
+    float health();
+    boolean sprinting();
+    boolean sneaking();
+    boolean pressed(Input input);
+    /** Brightness around the player, 0 (dark) to 1 (daylight). */
+    float ambient();
+    /** Whether this version has the 1.9+ attack cooldown. */
+    boolean hasAttackCooldown();
+    /** Charge from 0 to 1 when the game would show it under the crosshair, otherwise -1. */
+    float attackCooldown();
+    /** True if the name is in the current server's player list. */
+    boolean isOnline(String playerName);
+    void clickSound(float volume);
+    void copy(String text);
+    /** Whether this game version can blur the world behind menus. */
+    boolean supportsBlur();
+}

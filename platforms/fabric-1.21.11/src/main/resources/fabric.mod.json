@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "nexora",
+  "version": "${version}",
+  "name": "NEXORA",
+  "description": "See the game differently. A cosmetic and informational visual client.",
+  "authors": ["NEXORA"],
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "icon": "assets/nexora/icon.png",
+  "entrypoints": { "client": ["dev.nexora.fabric.NexoraClient"] },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

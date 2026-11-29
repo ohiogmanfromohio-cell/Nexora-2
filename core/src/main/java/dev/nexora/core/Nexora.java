@@ -1,0 +1,59 @@
+package dev.nexora.core;
+
+import java.nio.file.Path;
+import java.util.function.Consumer;
+
+/** Shared client state. One instance per game. */
+public final class Nexora {
+    public final Modules modules = new Modules();
+    public final Preferences prefs = new Preferences();
+    public final ConfigManager config;
+    public final Platform platform;
+    public final ClickCounter leftClicks = new ClickCounter(), rightClicks = new ClickCounter();
+    public final Lang lang;
+
+    public Nexora(Platform platform, Path configDir, Consumer<String> log) {
+        this.platform = platform;
+        config = new ConfigManager(configDir, modules, prefs, log);
+        lang = new Lang(prefs);
+        config.loadAll();
+        // Settings that only make sense on some game versions are hidden elsewhere.
+        modules.get("crosshair").setting("indicator").visibleWhen(platform::hasAttackCooldown);
+        // Sweep attacks and damage hearts arrived with the same 1.9 combat update.
+        for (String id : new String[]{"sweep", "sweepColor", "hearts"})
+            modules.get("sword_fx").setting(id).visibleWhen(platform::hasAttackCooldown);
+    }
+
+    private float light = -1;
+    private long lightAt;
+
+    /** True while FPS Boost asks NEXORA's own effects to stop. */
+    public boolean effectsPaused() {
+        Module boost = modules.get("fps_boost");
+        return boost.enabled && boost.on("effects");
+    }
+
+    /**
+     * How strong the bloom should be right now: 1 in bright surroundings, falling to the
+     * "night strength" setting in the dark. Eased so it never jumps.
+     */
+    public float glowScale(long nowMs) {
+        float target = platform.ambient();
+        long elapsed = nowMs - lightAt;
+        if (light < 0 || elapsed < 0 || elapsed > 2000) light = target;
+        else light += (target - light) * (1 - (float) Math.exp(-elapsed / 300.0));
+        lightAt = nowMs;
+        float night = (float) modules.get("bloom").num("night");
+        return night + (1 - night) * Math.max(0, Math.min(1, (light - 0.2f) / 0.8f));
+    }
+
+    public void changed() { config.markDirty(System.currentTimeMillis()); }
+
+    /** Module keybinds. Returns true if any module was toggled. */
+    public boolean toggleByKey(int key) {
+        boolean hit = false;
+        for (Module m : modules.all()) if (key >= 0 && m.bind.key == key) { m.enabled = !m.enabled; hit = true; }
+        if (hit) changed();
+        return hit;
+    }
+}

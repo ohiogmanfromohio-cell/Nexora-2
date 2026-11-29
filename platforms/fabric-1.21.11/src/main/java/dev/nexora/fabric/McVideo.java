@@ -1,0 +1,52 @@
+package dev.nexora.fabric;
+
+import dev.nexora.core.VideoOptions;
+import java.util.Set;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.CloudRenderMode;
+import net.minecraft.client.option.GameOptions;
+import net.minecraft.particle.ParticlesMode;
+
+/** The ordinary video settings, as changed from Minecraft's own options menu. */
+final class McVideo implements VideoOptions {
+    private final MinecraftClient mc = MinecraftClient.getInstance();
+
+    @Override public boolean supports(Option option) { return true; }
+
+    @Override public int read(Option option) {
+        GameOptions o = mc.options;
+        return switch (option) {
+            case RENDER_DISTANCE -> o.getViewDistance().getValue();
+            case PARTICLES -> o.getParticles().getValue().ordinal();
+            case GRAPHICS -> o.getCutoutLeaves().getValue() ? 1 : 0;
+            case SMOOTH_LIGHTING -> o.getAo().getValue() ? 1 : 0;
+            case ENTITY_SHADOWS -> o.getEntityShadows().getValue() ? 1 : 0;
+            case CLOUDS -> o.getCloudRenderMode().getValue().ordinal();
+        };
+    }
+
+    @Override public void write(Option option, int value) {
+        GameOptions o = mc.options;
+        switch (option) {
+            case RENDER_DISTANCE -> o.getViewDistance().setValue(value);
+            case PARTICLES -> o.getParticles().setValue(ParticlesMode.values()[value]);
+            case GRAPHICS -> o.getCutoutLeaves().setValue(value != 0);
+            case SMOOTH_LIGHTING -> o.getAo().setValue(value != 0);
+            case ENTITY_SHADOWS -> o.getEntityShadows().setValue(value != 0);
+            case CLOUDS -> o.getCloudRenderMode().setValue(CloudRenderMode.values()[value]);
+        }
+    }
+
+    @Override public int lowest(Option option) {
+        return switch (option) {
+            case PARTICLES -> ParticlesMode.MINIMAL.ordinal();
+            case CLOUDS -> CloudRenderMode.OFF.ordinal();
+            default -> 0;
+        };
+    }
+
+    @Override public void applied(Set<Option> changed) {
+        if (mc.world != null && (changed.contains(Option.GRAPHICS) || changed.contains(Option.SMOOTH_LIGHTING)))
+            mc.worldRenderer.reload();
+    }
+}

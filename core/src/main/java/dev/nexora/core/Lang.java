@@ -1,0 +1,59 @@
+package dev.nexora.core;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Interface translations. The English string is the key; missing entries fall back to English. */
+public final class Lang {
+    private final Preferences prefs;
+    private final Map<String, String[]> table = new HashMap<>();
+
+    Lang(Preferences prefs) {
+        this.prefs = prefs;
+        put("Home", "Inicio", "Главная"); put("Combat", "Combate", "Бой"); put("Movement", "Movimiento", "Движение");
+        put("Visuals", "Visuales", "Визуалы"); put("Player", "Jugador", "Игрок"); put("World", "Mundo", "Мир");
+        put("HUD", "HUD", "HUD"); put("Skin", "Aspecto", "Скин"); put("Friends", "Amigos", "Друзья"); put("Settings", "Ajustes", "Настройки");
+        put("Search modules and settings", "Buscar módulos y ajustes", "Поиск модулей и настроек");
+        put("No results", "Sin resultados", "Ничего не найдено");
+        put("Appearance", "Apariencia", "Внешний вид"); put("Sound", "Sonido", "Звук"); put("Controls", "Controles", "Управление");
+        put("Configuration", "Configuración", "Конфигурация");
+        put("Language", "Idioma", "Язык"); put("Accent color", "Color de acento", "Цвет акцента"); put("Theme", "Tema", "Тема");
+        put("UI scale", "Escala de interfaz", "Масштаб интерфейса"); put("Background blur", "Desenfoque de fondo", "Размытие фона");
+        put("UI sounds", "Sonidos de interfaz", "Звуки интерфейса"); put("Volume", "Volumen", "Громкость");
+        put("Open / close NEXORA", "Abrir / cerrar NEXORA", "Открыть / закрыть NEXORA");
+        put("Open HUD editor", "Abrir editor HUD", "Открыть редактор HUD"); put("Module keybinds", "Teclas de módulos", "Клавиши модулей");
+        put("Save", "Guardar", "Сохранить"); put("Reload", "Recargar", "Загрузить"); put("Reset all", "Restablecer", "Сбросить всё");
+        put("Confirm?", "¿Seguro?", "Точно?"); put("Create", "Crear", "Создать");
+        put("Delete", "Eliminar", "Удалить"); put("New profile name", "Nombre del perfil", "Имя профиля");
+        put("Active", "Activo", "Активен"); put("Load", "Cargar", "Загрузить");
+        put("Session", "Sesión", "Сессия"); put("Today", "Hoy", "Сегодня"); put("Streak", "Racha", "Серия"); put("days", "días", "дн."); put("day", "día", "дн.");
+        put("Modules", "Módulos", "Модули"); put("Active modules", "Módulos activos", "Активные модули");
+        put("No modules enabled", "Ningún módulo activo", "Нет активных модулей");
+        put("Manage profiles", "Gestionar perfiles", "Профили"); put("Auto-save on", "Autoguardado", "Автосохранение");
+        put("View friends", "Ver amigos", "Все друзья"); put("No friends added", "Sin amigos", "Нет друзей");
+        put("Customize", "Personalizar", "Настроить"); put("elements enabled", "elementos activos", "элементов включено");
+        put("Edit HUD", "Editar HUD", "Редактор HUD"); put("Add", "Añadir", "Добавить"); put("Remove", "Quitar", "Удалить");
+        put("Player name", "Nombre de jugador", "Имя игрока"); put("On this server", "En este servidor", "На этом сервере");
+        put("Not on this server", "No está en este servidor", "Не на этом сервере");
+        put("Theme color", "Color del tema", "Цвет темы"); put("Press a key (Esc clears)", "Pulsa una tecla (Esc borra)", "Нажмите клавишу (Esc — сброс)");
+        put("Outer skin layer", "Capa exterior", "Внешний слой"); put("Copy username", "Copiar nombre", "Копировать имя");
+        put("Done", "Listo", "Готово"); put("Reset position", "Restablecer posición", "Сбросить позицию");
+        put("Elements", "Elementos", "Элементы");
+        put("Welcome back", "Hola de nuevo", "С возвращением"); put("modules active", "módulos activos", "модулей включено");
+        put("opens this menu", "abre este menú", "открывает меню");
+        put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");
+        put("Draw your crosshair", "Dibuja tu mira", "Нарисуйте прицел"); put("Preview", "Vista previa", "Просмотр");
+        put("Mirror drawing", "Dibujo simétrico", "Симметрия"); put("Clear drawing", "Borrar dibujo", "Очистить");
+        put("Copy this into your own slot to edit it:", "Cópiala a tu ranura para editarla:", "Скопируйте в свой слот для правки:");
+        put("Slot", "Ranura", "Слот"); put("Replace?", "¿Reemplazar?", "Заменить?");
+    }
+
+    private void put(String en, String es, String ru) { table.put(en, new String[]{es, ru}); }
+
+    public String t(String en) {
+        String[] v = table.get(en);
+        if (v == null) return en;
+        String language = prefs.language.value;
+        return language.equals("Español") ? v[0] : language.equals("Русский") ? v[1] : en;
+    }
+}

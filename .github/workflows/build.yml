@@ -1,0 +1,30 @@
+name: Build NEXORA
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # one version failing must not hide the other's result
+      matrix:
+        include:
+          - target: fabric-1.21.11
+            java: '21'
+          - target: forge-1.8.9
+            java: |
+              8
+              17
+    name: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew build --stacktrace
+        working-directory: platforms/${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexora-${{ matrix.target }}
+          path: platforms/${{ matrix.target }}/build/libs/*.jar
+          if-no-files-found: error

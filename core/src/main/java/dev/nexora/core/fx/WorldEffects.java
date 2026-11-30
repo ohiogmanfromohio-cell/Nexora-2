@@ -35,7 +35,8 @@ public final class WorldEffects {
 
     /** A short one-off effect: a hit, an elimination or a sword swing. */
     static final class Burst {
-        static final int HIT = 0, KILL = 1, SWING = 2, CRIT = 3, ENCHANT = 4, SWEEP = 5;
+        static final int HIT = 0, KILL = 1, SWING = 2, CRIT = 3, ENCHANT = 4, SWEEP = 5,
+                COIN_HIT = 6, COIN_JUMP = 7, COIN_SHOWER = 8;
         final int kind, life;
         final double x, y, z;
         final float yaw;
@@ -46,12 +47,15 @@ public final class WorldEffects {
         }
     }
 
-    static final int TRAIL_LIFE = 14, MAX_BURSTS = 24;
+    static final int TRAIL_LIFE = 14, MAX_BURSTS = 24, COIN_LIFE = 40, MAX_DROPS = 40;
 
     private final Nexora nx;
     private final List<Circle> circles = new ArrayList<>();
     private final List<Point> trail = new ArrayList<>();
     private final List<Burst> bursts = new ArrayList<>();
+    /** Coins left behind by Coin Trail. */
+    private final List<Point> drops = new ArrayList<>();
+    private double walked;
     private int seed;
     private boolean wasGround = true, wasSwinging;
     private double lastX, lastY, lastZ;
@@ -59,14 +63,15 @@ public final class WorldEffects {
 
     public WorldEffects(Nexora nx) { this.nx = nx; }
 
-    public void clear() { circles.clear(); trail.clear(); bursts.clear(); primed = false; }
+    public void clear() { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); primed = false; }
 
     List<Circle> circles() { return circles; }
     List<Point> trail() { return trail; }
     List<Burst> bursts() { return bursts; }
+    List<Point> drops() { return drops; }
 
     /** True while something short-lived still needs drawing. */
-    boolean busy() { return !circles.isEmpty() || !trail.isEmpty() || !bursts.isEmpty(); }
+    boolean busy() { return !circles.isEmpty() || !trail.isEmpty() || !bursts.isEmpty() || !drops.isEmpty(); }
 
     private Module on(String id) {
         Module m = nx.modules.get(id);
@@ -76,7 +81,10 @@ public final class WorldEffects {
     public void tick(Self s) {
         if (!primed) { wasGround = s.onGround; wasSwinging = s.swinging; lastX = s.x; lastY = s.y; lastZ = s.z; primed = true; }
         age();
+        nx.larp.advance(System.currentTimeMillis());
         if (!s.hidden) {
+            coinJumps(s);
+            coinTrail(s);
             jumpCircles(s);
             trail(s);
             blade(s);
@@ -95,7 +103,8 @@ public final class WorldEffects {
             Burst b = it.next();
             if (++b.age >= b.life) it.remove();
         }
-        if (nx.effectsPaused()) { circles.clear(); trail.clear(); bursts.clear(); }
+        for (Iterator<Point> it = drops.iterator(); it.hasNext(); ) if (++it.next().age >= COIN_LIFE) it.remove();
+        if (nx.effectsPaused()) { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); }
     }
 
     private void jumpCircles(Self s) {
@@ -106,6 +115,27 @@ public final class WorldEffects {
         boolean landed = !wasGround && s.onGround && !s.flying;
         if (jumped && m.on("jump")) circles.add(new Circle(s.x, lastY + 0.04, s.z, life));
         if (landed && m.on("land")) circles.add(new Circle(s.x, s.y + 0.04, s.z, life));
+    }
+
+    private void coinJumps(Self s) {
+        Module m = on("coin_jump");
+        if (m == null || s.flying) return;
+        boolean jumped = wasGround && !s.onGround && s.vy > 0.1 && m.on("jump");
+        boolean landed = !wasGround && s.onGround && m.on("land");
+        if (jumped || landed) add(new Burst(Burst.COIN_JUMP, s.x, jumped ? lastY : s.y, s.z, 0, 14, ++seed));
+    }
+
+    private void coinTrail(Self s) {
+        Module m = on("coin_trail");
+        if (m == null) { drops.clear(); return; }
+        double dx = s.x - lastX, dz = s.z - lastZ, step = Math.sqrt(dx * dx + dz * dz);
+        if (step > 5) { drops.clear(); walked = 0; return; }
+        walked += step;
+        if (walked < m.num("spacing")) return;
+        walked = 0;
+        if (drops.size() >= MAX_DROPS) drops.remove(0);
+        // Dropped just behind the player, from where they were a moment ago.
+        drops.add(new Point(lastX, lastY, lastZ));
     }
 
     private void trail(Self s) {
@@ -132,6 +162,7 @@ public final class WorldEffects {
 
     public void hit(double x, double y, double z) {
         if (on("hit_effects") != null) add(new Burst(Burst.HIT, x, y, z, 0, 10, ++seed));
+        if (on("coin_hits") != null) add(new Burst(Burst.COIN_HIT, x, y, z, 0, 14, ++seed));
     }
 
     /**
@@ -154,7 +185,8 @@ public final class WorldEffects {
     }
 
     public void eliminated(double x, double y, double z) {
-        Module m = on("kill_effect");
-        if (m != null) add(new Burst(Burst.KILL, x, y, z, 0, m.pick("style").equals("Coin Shower") ? 34 : 24, ++seed));
+        if (on("kill_effect") != null) add(new Burst(Burst.KILL, x, y, z, 0, 24, ++seed));
+        if (on("coin_shower") != null) add(new Burst(Burst.COIN_SHOWER, x, y, z, 0, 34, ++seed));
+        nx.larp.eliminated();
     }
 }

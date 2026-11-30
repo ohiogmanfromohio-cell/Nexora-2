@@ -36,7 +36,7 @@ final class BodyEffects {
             if (b.kind == Burst.SWING) { if (blade.enabled && v.bodyVisible) swing(b, t); }
             else if (b.kind == Burst.HIT) { if (hit.enabled) hit(b, t); }
             else if (b.kind == Burst.KILL) { if (kill.enabled) kill(b, t); }
-            else if (sword.enabled) sword(b, t);
+            else if (b.kind <= Burst.SWEEP && sword.enabled) sword(b, t);
         }
     }
 
@@ -336,12 +336,10 @@ final class BodyEffects {
                 double h = (t * 1.6 + i / 3.0) % 1;
                 q.ring(x, y + h * height * 0.7, z, 0.7 * size * (1 - h * 0.5), 0.05, 0, TAU, color, fade * (1 - h));
             }
-        } else if (style.equals("Nova")) {
+        } else {
             q.glow(x, y + 1, z, 1.1 * size * (0.4 + out), argb(color, fade * (1 - t) * 0.8));
             q.halo(x, y + 1, z, 0.2 + out * 1.9 * size, 0.18, argb(color, fade));
             shards(b, x, y + 1, z, 48, 2.4 * size, 0.022 * size, color, out, fade, 0.5 * t * t);
-        } else {
-            q.glow(x, y + 0.9, z, 0.9 * size, argb(0xFFD167, (1 - t) * (1 - t) * 0.7));
         }
     }
 

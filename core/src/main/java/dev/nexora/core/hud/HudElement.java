@@ -20,7 +20,12 @@ public final class HudElement extends Module {
     }
 
     public HudElement(String id, String name, String description, boolean enabled, float x, float y, Setting.Tint colour) {
-        super(id, name, description, Category.HUD, enabled);
+        this(id, name, description, Category.HUD, enabled, x, y, colour);
+    }
+
+    public HudElement(String id, String name, String description, Category category, boolean enabled, float x, float y,
+                      Setting.Tint colour) {
+        super(id, name, description, category, enabled);
         fx = defX = x; fy = defY = y;
         scale = add(new Setting.Slider("scale", "Scale", 1, 0.5, 2.5, 0.05));
         opacity = add(new Setting.Slider("opacity", "Opacity", 0.9, 0.15, 1, 0.05));

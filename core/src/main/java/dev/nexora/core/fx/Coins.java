@@ -7,10 +7,13 @@ import static dev.nexora.core.fx.Quads.mix;
 import dev.nexora.core.Module;
 import dev.nexora.core.Nexora;
 import dev.nexora.core.fx.WorldEffects.Burst;
+import dev.nexora.core.fx.WorldEffects.Point;
+import dev.nexora.core.larp.Larp;
+import java.util.List;
 
 /**
- * Spinning 3D coins stamped with the Bitcoin or Litecoin currency sign. They orbit your character,
- * and can also fountain out of an eliminated target.
+ * Bitcoin Larp's world cosmetics: spinning 3D coins stamped with the Bitcoin or Litecoin currency
+ * sign, used in several ways, and a ring of candles showing the made-up price.
  */
 final class Coins {
     private static final double TAU = Math.PI * 2;
@@ -35,22 +38,33 @@ final class Coins {
     private final Nexora nx;
     private final WorldEffects effects;
     private final Quads q;
-    private final Module orbit, kill;
+    private final Module orbit, crown, rain, trail, jumps, hits, shower, candles;
     private WorldView view;
     private double time;
+    /** How many sides each coin gets; small and numerous coins use fewer. */
+    private int sides = SIDES;
 
     Coins(Nexora nx, WorldEffects effects, Quads q) {
         this.nx = nx; this.effects = effects; this.q = q;
-        orbit = nx.modules.get("coins"); kill = nx.modules.get("kill_effect");
+        orbit = nx.modules.get("coins"); crown = nx.modules.get("coin_crown"); rain = nx.modules.get("coin_rain");
+        trail = nx.modules.get("coin_trail"); jumps = nx.modules.get("coin_jump"); hits = nx.modules.get("coin_hits");
+        shower = nx.modules.get("coin_shower"); candles = nx.modules.get("candles");
     }
 
-    private boolean showering() {
-        if (!kill.enabled || !kill.pick("style").equals("Coin Shower")) return false;
-        for (Burst b : effects.bursts()) if (b.kind == Burst.KILL) return true;
+    private Module owner(Burst b) {
+        return b.kind == Burst.COIN_HIT ? hits : b.kind == Burst.COIN_JUMP ? jumps
+                : b.kind == Burst.COIN_SHOWER ? shower : null;
+    }
+
+    boolean hasWork() {
+        if (orbit.enabled || crown.enabled || rain.enabled) return true;
+        if (trail.enabled && !effects.drops().isEmpty()) return true;
+        for (Burst b : effects.bursts()) {
+            Module m = owner(b);
+            if (m != null && m.enabled) return true;
+        }
         return false;
     }
-
-    boolean hasWork() { return orbit.enabled || showering(); }
 
     /** The coins themselves; drawn on the solid layer. */
     void solid(WorldView v, double seconds) { view = v; time = seconds; each(false); }
@@ -60,11 +74,24 @@ final class Coins {
 
     private void each(boolean light) {
         if (orbit.enabled && view.bodyVisible) orbiting(light);
-        if (showering()) for (Burst b : effects.bursts()) if (b.kind == Burst.KILL) shower(b, light);
+        if (crown.enabled && view.bodyVisible) crown(light);
+        if (rain.enabled) rain(light);
+        if (trail.enabled) drops(light);
+        for (Burst b : effects.bursts()) {
+            Module m = owner(b);
+            if (m == null || !m.enabled) continue;
+            if (b.kind == Burst.COIN_SHOWER) shower(b, light);
+            else if (b.kind == Burst.COIN_JUMP) hop(b, light);
+            else struck(b, light);
+        }
+    }
+
+    private static boolean isBitcoin(Module m, int i) {
+        String type = m.pick("coin");
+        return type.equals("Bitcoin") || (type.equals("Mixed") && i % 2 == 0);
     }
 
     private void orbiting(boolean light) {
-        String type = orbit.pick("coin");
         int count = (int) orbit.num("amount");
         double radius = orbit.num("radius"), size = orbit.num("size"), speed = orbit.num("speed");
         double base = view.feetY - view.y + orbit.num("height");
@@ -74,22 +101,128 @@ final class Coins {
             double y = base + 0.16 * Math.sin(time * 1.7 + i * 1.9);
             // Solid coins cannot fade, so they shrink away instead of blocking the view.
             double scale = q.near(x, y, z);
-            boolean bitcoin = type.equals("Bitcoin") || (type.equals("Mixed") && i % 2 == 0);
-            put(x, y, z, size * scale, time * speed * 2.2 + i * 1.3, bitcoin, light);
+            put(x, y, z, size * scale, time * speed * 2.2 + i * 1.3, isBitcoin(orbit, i), light);
+        }
+    }
+
+    private void crown(boolean light) {
+        int count = (int) crown.num("amount");
+        double size = crown.num("size"), speed = crown.num("speed");
+        double base = view.feetY - view.y + 2.25;
+        for (int i = 0; i < count; i++) {
+            double a = time * speed * 1.1 + i * TAU / count;
+            double x = Math.cos(a) * 0.45, z = Math.sin(a) * 0.45;
+            double y = base + 0.04 * Math.sin(time * 2.3 + i * 2);
+            put(x, y, z, size * q.near(x, y, z), -a + Math.PI / 2, isBitcoin(crown, i), light);
+        }
+    }
+
+    private void rain(boolean light) {
+        int count = (int) rain.num("amount");
+        if (rain.on("pump") && nx.larp.pumping()) count *= 2;
+        double radius = rain.num("radius"), size = rain.num("size"), speed = rain.num("speed");
+        double feet = view.feetY - view.y, tall = 6;
+        for (int i = 0; i < count; i++) {
+            // Each coin has a fixed column in the world, so walking moves past them.
+            double x = wrap(BodyEffects.hash(i, 61) * radius * 2 - view.x, radius * 2);
+            double z = wrap(BodyEffects.hash(i, 62) * radius * 2 - view.z, radius * 2);
+            double fall = (BodyEffects.hash(i, 63) + time * speed * (0.16 + 0.07 * BodyEffects.hash(i, 64))) % 1;
+            double y = feet + tall * (1 - fall);
+            // Coins grow in at the top and shrink into the ground.
+            double grow = clamp(fall * 8) * clamp((1 - fall) * 12);
+            put(x, y, z, size * grow * q.near(x, y, z), time * 3 + i * 1.7, isBitcoin(rain, i), light);
+        }
+    }
+
+    private static double wrap(double v, double span) { return v - Math.floor(v / span + 0.5) * span; }
+
+    private void drops(boolean light) {
+        double size = trail.num("size");
+        int i = 0;
+        for (Point p : effects.drops()) {
+            double age = p.age + view.partial;
+            double t = clamp(age / WorldEffects.COIN_LIFE);
+            double x = p.x - view.x, z = p.z - view.z;
+            double y = p.y - view.y + 0.18 + 0.35 * Math.sin(Math.PI * clamp(age / 10));
+            double grow = clamp(age / 3) * clamp((1 - t) * 3);
+            // Counting from the coordinates keeps a coin's type the same as older ones disappear.
+            int kind = (int) Math.abs(Math.floor(p.x * 7) + Math.floor(p.z * 13));
+            put(x, y, z, size * grow * q.near(x, y, z), age * 0.35 + i++, isBitcoin(trail, kind), light);
+        }
+    }
+
+    /** A flat ring of coins spreading from the feet. */
+    private void hop(Burst b, boolean light) {
+        double age = b.age + view.partial, t = clamp(age / b.life);
+        int count = (int) jumps.num("amount");
+        double out = 0.25 + 1.15 * (1 - (1 - t) * (1 - t));
+        for (int i = 0; i < count; i++) {
+            double a = i * TAU / count + b.seed;
+            double x = b.x - view.x + Math.cos(a) * out, z = b.z - view.z + Math.sin(a) * out;
+            double y = b.y - view.y + 0.15 + 0.6 * Math.sin(Math.PI * t);
+            double grow = clamp((1 - t) * 3) * clamp(t * 8);
+            put(x, y, z, jumps.num("size") * grow * q.near(x, y, z), age * 0.6 + i, isBitcoin(jumps, i), light);
+        }
+    }
+
+    /** A few coins knocked loose from a target. */
+    private void struck(Burst b, boolean light) {
+        double age = (b.age + view.partial) / 20.0, t = clamp((b.age + view.partial) / b.life);
+        int count = (int) hits.num("amount");
+        for (int i = 0; i < count; i++) {
+            double a = i * 2.399963 + b.seed, out = 1.1 + 1.6 * BodyEffects.hash(b.seed, i);
+            double up = 1.5 + 2.5 * BodyEffects.hash(b.seed, i + 30);
+            double x = b.x - view.x + Math.cos(a) * out * age;
+            double z = b.z - view.z + Math.sin(a) * out * age;
+            double y = b.y - view.y + up * age - 6 * age * age;
+            double grow = clamp((1 - t) * 3) * clamp(t * 9);
+            put(x, y, z, hits.num("size") * grow * q.near(x, y, z), age * 14 + i, isBitcoin(hits, i), light);
         }
     }
 
     private void shower(Burst b, boolean light) {
         double age = (b.age + view.partial) / 20.0, t = clamp((b.age + view.partial) / b.life);
-        double size = kill.num("size");
+        double size = shower.num("size");
         double shrink = clamp((1 - t) * 4) * clamp(t * 12);
-        for (int i = 0; i < 16; i++) {
+        int count = (int) shower.num("amount");
+        for (int i = 0; i < count; i++) {
             double a = i * 2.399963, out = (0.7 + 1.5 * BodyEffects.hash(b.seed, i)) * size;
             double up = 3.4 + 2.4 * BodyEffects.hash(b.seed, i + 30);
             double x = b.x - view.x + Math.cos(a) * out * age;
             double z = b.z - view.z + Math.sin(a) * out * age;
             double y = b.y - view.y + 0.9 + up * age - 4.6 * age * age;
-            put(x, Math.max(b.y - view.y + 0.1, y), z, 0.15 * size * shrink * q.near(x, y, z), age * 11 + i, i % 2 == 0, light);
+            put(x, Math.max(b.y - view.y + 0.1, y), z, 0.15 * size * shrink * q.near(x, y, z), age * 11 + i,
+                    isBitcoin(shower, i), light);
+        }
+        if (light) q.glow(b.x - view.x, b.y - view.y + 0.9, b.z - view.z, 0.9 * size,
+                argb(0xFFD167, (1 - t) * (1 - t) * 0.7));
+    }
+
+    /** True while the Candle Ring should be drawn on the translucent layer. */
+    boolean hasChart() { return candles.enabled && view.bodyVisible; }
+
+    /** The made-up price chart wrapped into a ring around the player. */
+    void chart(WorldView v, double seconds) {
+        view = v; time = seconds;
+        if (!hasChart()) return;
+        List<Larp.Candle> list = nx.larp.candles();
+        double low = Double.MAX_VALUE, high = 0;
+        for (Larp.Candle c : list) { low = Math.min(low, c.low); high = Math.max(high, c.high); }
+        double span = Math.max(1, high - low);
+        double radius = candles.num("radius"), speed = candles.num("speed");
+        double base = view.feetY - view.y + candles.num("height");
+        for (int i = 0; i < list.size(); i++) {
+            Larp.Candle c = list.get(i);
+            // A gap after the newest candle shows where the chart starts and ends.
+            double a = time * speed * 0.35 + i * TAU / (Larp.CANDLES + 3);
+            double x = Math.cos(a) * radius, z = Math.sin(a) * radius;
+            double open = base + (c.open - low) / span, close = base + (c.close - low) / span;
+            double bottom = base + (c.low - low) / span, top = base + (c.high - low) / span;
+            double fade = q.near(x, close, z) * (0.35 + 0.65 * (i + 1.0) / list.size());
+            int color = c.close >= c.open ? 0x35D07F : 0xFF5566;
+            double from = Math.min(open, close), to = Math.max(Math.max(open, close), from + 0.025);
+            q.beam(x, bottom, z, x, top, z, 0.007, 0.007, argb(color, fade * 0.8), argb(color, fade * 0.8));
+            q.beam(x, from, z, x, to, z, 0.035, 0.035, argb(color, fade * 0.95), argb(color, fade * 0.95));
         }
     }
 
@@ -97,7 +230,10 @@ final class Coins {
         if (radius < 0.005) return;
         int[] tones = bitcoin ? GOLD : SILVER;
         if (light) q.glow(x, y, z, radius * 2.1, argb(tones[1], 0.16));
-        else coin(x, y, z, radius, spin, tones, bitcoin ? BITCOIN : LITECOIN);
+        else {
+            sides = radius < 0.125 ? 12 : SIDES;
+            coin(x, y, z, radius, spin, tones, bitcoin ? BITCOIN : LITECOIN);
+        }
     }
 
     private void coin(double x, double y, double z, double radius, double spin, int[] tones, double[][] sign) {
@@ -106,8 +242,8 @@ final class Coins {
         double half = radius * 0.11;
         double side = (q.camX - x) * nx0 + (q.camZ - z) * nz0 >= 0 ? 1 : -1;
 
-        for (int i = 0; i < SIDES; i++) {
-            double a = i * TAU / SIDES, b = (i + 1) * TAU / SIDES, m = (a + b) / 2;
+        for (int i = 0; i < sides; i++) {
+            double a = i * TAU / sides, b = (i + 1) * TAU / sides, m = (a + b) / 2;
             double ox = Math.cos(m) * rx, oy = Math.sin(m), oz = Math.cos(m) * rz;
             if ((q.camX - x - ox * radius) * ox + (q.camY - y - oy * radius) * oy + (q.camZ - z - oz * radius) * oz <= 0) continue;
             // Alternating tones give the edge its milled look.
@@ -120,8 +256,8 @@ final class Coins {
 
         double shine = 0.5 + 0.5 * Math.sin(spin * 2);
         double front = side * half;
-        for (int i = 0; i < SIDES; i++) {
-            double a = i * TAU / SIDES, b = (i + 1) * TAU / SIDES, m = (a + b) / 2;
+        for (int i = 0; i < sides; i++) {
+            double a = i * TAU / sides, b = (i + 1) * TAU / sides, m = (a + b) / 2;
             double lit = 0.5 + 0.5 * Math.cos(m - 2.2);
             int face = solidColor(mix(tones[0], tones[1], lit * 0.35 * (0.5 + shine)));
             int rim = solidColor(mix(tones[2], tones[1], 0.45 + 0.55 * lit));

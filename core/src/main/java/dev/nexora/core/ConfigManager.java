@@ -13,7 +13,7 @@ import java.util.function.Consumer;
  * profiles/&lt;name&gt;.json holds modules and preferences. Writes are atomic and off-thread.
  */
 public final class ConfigManager {
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final long DEBOUNCE_MS = 800;
 
@@ -76,12 +76,26 @@ public final class ConfigManager {
             try { s.load(p.get(s.id)); } catch (RuntimeException e) { log.accept("Ignoring preference " + s.id); }
         }
         JsonObject all = object(o, "modules");
-        if (all != null) for (Module m : modules.all()) {
+        if (all == null) return;
+        for (Module m : modules.all()) {
             JsonObject mo = object(all, m.id);
             if (mo != null) {
                 try { m.load(mo); } catch (RuntimeException e) { m.reset(); log.accept("Reset invalid module " + m.id); }
             }
         }
+        moveCoinShower(all);
+    }
+
+    /** Up to 0.4, Coin Shower was a Kill Effect style. Profiles that used it keep their coins. */
+    private void moveCoinShower(JsonObject all) {
+        JsonObject kill = object(all, "kill_effect");
+        if (kill == null || object(all, "coin_shower") != null) return;
+        JsonElement style = kill.get("style");
+        if (style == null || !style.isJsonPrimitive() || !style.getAsString().equals("Coin Shower")) return;
+        Module from = modules.get("kill_effect"), to = modules.get("coin_shower");
+        to.enabled = from.enabled;
+        to.setting("size").load(kill.get("size"));
+        from.enabled = false;
     }
 
     private static JsonObject object(JsonObject parent, String key) {

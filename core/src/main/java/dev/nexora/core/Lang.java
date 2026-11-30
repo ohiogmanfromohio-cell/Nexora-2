@@ -47,13 +47,21 @@ public final class Lang {
         put("Needs Windows 10 or newer", "Requiere Windows 10 o posterior", "Нужна Windows 10 или новее");
         put("Allow control of Spotify in macOS", "Permite controlar Spotify en macOS", "Разрешите управление Spotify в macOS");
         put("Install playerctl to use this", "Instala playerctl para usarlo", "Установите playerctl");
-        put("Welcome back", "Hola de nuevo", "С возвращением"); put("modules active", "módulos activos", "модулей включено");
-        put("opens this menu", "abre este menú", "открывает меню");
-        put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");
+        put("modules active", "módulos activos", "модулей включено");
+                put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");
         put("Draw your crosshair", "Dibuja tu mira", "Нарисуйте прицел"); put("Preview", "Vista previa", "Просмотр");
         put("Mirror drawing", "Dibujo simétrico", "Симметрия"); put("Clear drawing", "Borrar dibujo", "Очистить");
         put("Copy this into your own slot to edit it:", "Cópiala a tu ranura para editarla:", "Скопируйте в свой слот для правки:");
         put("Slot", "Ranura", "Слот"); put("Replace?", "¿Reemplazar?", "Заменить?");
+        put("Bitcoin Larp", "Bitcoin Larp", "Bitcoin Larp"); put("Menu color", "Color del menú", "Цвет меню");
+        put("Extras", "Extras", "Прочее"); put("You", "Tú", "Вы"); put("Ping", "Ping", "Пинг"); put("Profile", "Perfil", "Профиль");
+        put("closes", "cierra", "закрывает"); put("Enabled", "Activado", "Включено"); put("Disabled", "Desactivado", "Выключено");
+        put("All on", "Activar todo", "Включить всё"); put("All off", "Apagar todo", "Выключить всё");
+        put("Pretend only: no real money, market or mining", "Solo de mentira: sin dinero, mercado ni minería reales",
+                "Всё понарошку: без настоящих денег, рынка и майнинга");
+        put("Low", "Mín.", "Мин."); put("Average", "Media", "Среднее"); put("High", "Máx.", "Макс."); put("Connection", "Conexión", "Подключение");
+        put("Elimination bonus", "Bono por eliminación", "Бонус за победу"); put("Surprise pay day", "Pago sorpresa", "Внезапная выплата");
+        put("Pretend block mined", "Bloque de mentira minado", "Добыт понарошку блок");
     }
 
     private void put(String en, String es, String ru) { table.put(en, new String[]{es, ru}); }

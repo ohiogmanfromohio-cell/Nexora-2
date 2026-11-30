@@ -23,18 +23,29 @@ public final class MediaReader {
         }
     }
 
-    /** macOS script: state, position in seconds, duration in milliseconds, title, artist. */
+    /** Windows helper's cover line: "cover", a tab, then the picture file in Base64. Null for other lines. */
+    public static byte[] windowsCover(String line) {
+        if (line == null || !line.startsWith("cover\t") || line.length() > Artwork.MAX_BYTES * 2) return null;
+        try {
+            return Base64.getDecoder().decode(line.substring(6));
+        } catch (IllegalArgumentException bad) {
+            return null;
+        }
+    }
+
+    /** macOS script: state, position in seconds, duration in milliseconds, title, artist, cover address. */
     public static NowPlaying mac(String line, long now) { return plain(line, 1, 0.001, now); }
 
-    /** playerctl: state, position and duration in microseconds, title, artist. */
+    /** playerctl: state, position and duration in microseconds, title, artist, cover address. */
     public static NowPlaying linux(String line, long now) { return plain(line, 0.000001, 0.000001, now); }
 
     private static NowPlaying plain(String line, double positionUnit, double durationUnit, long now) {
         if (line == null) return null;
         if (line.equals("none")) return NowPlaying.of(NowPlaying.Status.NOTHING);
-        String[] part = line.split("\t", 5);
-        if (part.length != 5) return null;
-        return track(part[0], part[3], part[4], number(part[1]) * positionUnit, number(part[2]) * durationUnit, now);
+        String[] part = line.split("\t", 6);
+        if (part.length < 5) return null;
+        NowPlaying track = track(part[0], part[3], part[4], number(part[1]) * positionUnit, number(part[2]) * durationUnit, now);
+        return track != null && track.hasTrack() && part.length == 6 ? track.withArtUrl(part[5].trim()) : track;
     }
 
     private static NowPlaying track(String state, String title, String artist, double position, double duration, long now) {

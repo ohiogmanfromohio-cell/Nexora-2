@@ -11,6 +11,8 @@ public final class Nexora {
     public final Platform platform;
     public final ClickCounter leftClicks = new ClickCounter(), rightClicks = new ClickCounter();
     public final Lang lang;
+    /** Bitcoin Larp's made-up market, wallet and mining. */
+    public final dev.nexora.core.larp.Larp larp;
     /** How many video settings currently differ from the player's own, for FPS Boost's status line. */
     public int videoChanges;
     /** Replaced by tests. Nothing runs until the Spotify HUD asks it for a reading. */
@@ -20,6 +22,7 @@ public final class Nexora {
         this.platform = platform;
         config = new ConfigManager(configDir, modules, prefs, log);
         lang = new Lang(prefs);
+        larp = new dev.nexora.core.larp.Larp(this);
         media = new dev.nexora.core.media.SystemMediaSource(log);
         config.loadAll();
         // Settings that only make sense on some game versions are hidden elsewhere.

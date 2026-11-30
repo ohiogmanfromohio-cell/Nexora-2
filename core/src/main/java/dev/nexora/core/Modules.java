@@ -31,6 +31,75 @@ public final class Modules {
     private static Setting.Slider slider(String id, String name, double d, double min, double max, double step) {
         return new Setting.Slider(id, name, d, min, max, step);
     }
+    private static Setting.Choice coin(String def) {
+        return new Setting.Choice("coin", "Coin", def, "Mixed", "Bitcoin", "Litecoin");
+    }
+    private HudElement larp(String id, String name, String desc, float x, float y) {
+        HudElement e = new HudElement(id, name, desc, Category.BITCOIN, false, x, y,
+                new Setting.Tint("color", "Color", 0xF7931A));
+        all.add(e);
+        return e;
+    }
+
+    /** Everything on the Bitcoin Larp page. All money and mining figures there are made up. */
+    private void bitcoinLarp() {
+        Module m = module("coins", "Orbit Coins", "Spinning Bitcoin and Litecoin coins around you", Category.BITCOIN);
+        m.add(coin("Mixed"));
+        m.add(slider("amount", "Amount", 4, 1, 10, 1)); m.add(slider("size", "Coin size", 0.16, 0.08, 0.35, 0.01));
+        m.add(slider("radius", "Orbit radius", 1.4, 0.8, 2.5, 0.1)); m.add(slider("height", "Height", 0.9, 0.2, 2.2, 0.1));
+        m.add(slider("speed", "Spin speed", 1, 0, 3, 0.1));
+
+        m = module("coin_crown", "Coin Crown", "A ring of small coins turning above your head", Category.BITCOIN);
+        m.add(coin("Bitcoin"));
+        m.add(slider("amount", "Amount", 6, 3, 12, 1)); m.add(slider("size", "Coin size", 0.09, 0.05, 0.16, 0.01));
+        m.add(slider("speed", "Spin speed", 1, 0, 3, 0.1));
+
+        m = module("coin_rain", "Coin Rain", "Coins falling slowly around you", Category.BITCOIN);
+        m.add(coin("Mixed"));
+        m.add(slider("amount", "Amount", 18, 4, 40, 1)); m.add(slider("radius", "Radius", 6, 3, 10, 1));
+        m.add(slider("size", "Coin size", 0.11, 0.06, 0.25, 0.01)); m.add(slider("speed", "Fall speed", 1, 0.3, 2.5, 0.1));
+        m.add(new Setting.Toggle("pump", "Double during fake pumps", true));
+
+        m = module("coin_trail", "Coin Trail", "Drops spinning coins behind you as you move", Category.BITCOIN);
+        m.add(coin("Bitcoin"));
+        m.add(slider("size", "Coin size", 0.11, 0.06, 0.2, 0.01)); m.add(slider("spacing", "Spacing", 0.9, 0.5, 2.5, 0.1));
+
+        m = module("coin_jump", "Jump Coins", "Coins pop outwards when you jump or land", Category.BITCOIN);
+        m.add(coin("Mixed"));
+        m.add(slider("amount", "Amount", 8, 4, 14, 1)); m.add(slider("size", "Coin size", 0.1, 0.06, 0.2, 0.01));
+        m.add(new Setting.Toggle("jump", "On jump", true)); m.add(new Setting.Toggle("land", "On landing", true));
+
+        m = module("coin_hits", "Coin Hits", "Coins fly out of entities you attack", Category.BITCOIN);
+        m.add(coin("Mixed"));
+        m.add(slider("amount", "Amount", 6, 3, 12, 1)); m.add(slider("size", "Coin size", 0.09, 0.05, 0.18, 0.01));
+
+        m = module("coin_shower", "Coin Shower", "A fountain of coins when your target is eliminated", Category.BITCOIN);
+        m.add(coin("Mixed"));
+        m.add(slider("amount", "Amount", 16, 8, 32, 1)); m.add(slider("size", "Size", 1.2, 0.5, 2.5, 0.1));
+
+        m = module("candles", "Candle Ring", "The pretend price chart circling you in 3D", Category.BITCOIN);
+        m.add(slider("radius", "Radius", 1.8, 1, 3, 0.1)); m.add(slider("height", "Height", 0.2, 0, 1.8, 0.1));
+        m.add(slider("speed", "Spin speed", 0.5, 0, 2, 0.1));
+
+        HudElement e = larp("larp_wallet", "Fake Wallet", "A pretend balance and rank, always marked FAKE", 0.99f, 0.3f);
+        e.add(new Setting.Choice("start", "Pretend balance", "21", "0.5", "21", "100", "1000"));
+        e.add(new Setting.Toggle("value", "Pretend dollar value", true));
+        e.add(new Setting.Toggle("rank", "Rank", true));
+
+        larp("larp_ticker", "Fake Chart", "A made-up candle chart, always marked SIM", 0.99f, 0.47f)
+                .add(new Setting.Toggle("chart", "Candles", true));
+
+        larp("mining_rig", "Pretend Mining Rig", "Looks like mining. Mines nothing and uses no extra hardware", 0.99f, 0.66f)
+                .add(slider("rigs", "Pretend rigs", 4, 1, 16, 1));
+
+        larp("hodl_timer", "HODL Timer", "How long this play session has lasted", 0.5f, 0.12f);
+
+        m = module("pay_day", "Pay Day Popups", "Pop-ups for pretend earnings, always marked FAKE", Category.BITCOIN);
+        m.add(new Setting.Toggle("kills", "On eliminations", true));
+        m.add(new Setting.Toggle("random", "Surprise pay days", true));
+        m.add(slider("every", "Seconds between surprises", 90, 30, 300, 15));
+    }
+
     private static Setting.Tint tint() { return new Setting.Tint("color", "Color"); }
 
     public Modules() {
@@ -40,7 +109,7 @@ public final class Modules {
         m.add(tint()); m.add(slider("amount", "Amount", 18, 6, 48, 1)); m.add(slider("size", "Size", 0.8, 0.3, 2, 0.1));
 
         m = module("kill_effect", "Kill Effect", "Celebrates a target you hit being eliminated", Category.COMBAT);
-        m.add(new Setting.Choice("style", "Style", "Pillar", "Pillar", "Nova", "Coin Shower"));
+        m.add(new Setting.Choice("style", "Style", "Pillar", "Pillar", "Nova"));
         m.add(tint()); m.add(slider("size", "Size", 1.2, 0.5, 2.5, 0.1));
 
         // On from the start, so the game's blocky hit particles are replaced without any setup.
@@ -91,12 +160,6 @@ public final class Modules {
         m.add(new Setting.Choice("style", "Style", "Orbs", "Orbs", "Rings", "Helix"));
         m.add(tint()); m.add(slider("density", "Density", 3, 1, 10, 1)); m.add(slider("radius", "Radius", 0.7, 0.4, 1.5, 0.1));
 
-        m = module("coins", "Crypto Coins", "Spinning Bitcoin and Litecoin coins around you", Category.PLAYER);
-        m.add(new Setting.Choice("coin", "Coin", "Mixed", "Mixed", "Bitcoin", "Litecoin"));
-        m.add(slider("amount", "Amount", 4, 1, 10, 1)); m.add(slider("size", "Coin size", 0.16, 0.08, 0.35, 0.01));
-        m.add(slider("radius", "Orbit radius", 1.4, 0.8, 2.5, 0.1)); m.add(slider("height", "Height", 0.9, 0.2, 2.2, 0.1));
-        m.add(slider("speed", "Spin speed", 1, 0, 3, 0.1));
-
         m = module("blade", "Blade Cosmetics", "Swing trail while holding a sword", Category.PLAYER);
         m.add(new Setting.Choice("style", "Style", "Arc", "Arc", "Sparks")); m.add(tint());
         m.add(slider("size", "Size", 0.7, 0.3, 1.5, 0.1));
@@ -143,6 +206,7 @@ public final class Modules {
         HudElement music = new HudElement("spotify", "Spotify", "The song playing in your Spotify app", false,
                 0.5f, 0.02f, new Setting.Tint("color", "Color", 0x1ED760));
         all.add(music);
+        music.add(new Setting.Toggle("cover", "Album cover", true));
         music.add(new Setting.Toggle("artist", "Artist", true));
         music.add(new Setting.Toggle("progress", "Progress bar", true));
         music.add(new Setting.Toggle("bars", "Moving bars", true));
@@ -152,5 +216,7 @@ public final class Modules {
         p.add(new Setting.Toggle("health", "Health", true));
         p.add(new Setting.Toggle("ping_line", "Ping", true));
         p.add(new Setting.Toggle("facing", "Facing", true));
+
+        bitcoinLarp();
     }
 }

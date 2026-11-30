@@ -3,6 +3,7 @@ package dev.nexora.core.hud;
 import dev.nexora.core.*;
 import dev.nexora.core.Platform.Input;
 import dev.nexora.core.gui.Canvas;
+import dev.nexora.core.media.Artwork;
 import dev.nexora.core.media.NowPlaying;
 import java.util.List;
 
@@ -37,6 +38,7 @@ public final class HudRenderer {
             press[in.ordinal()] += (target - press[in.ordinal()]) * k;
         }
         update(nowMs);
+        nx.larp.advance(nowMs);
         int accent = nx.prefs.accentColor();
         dev.nexora.core.Module bloom = nx.modules.get("bloom");
         for (int i = 0; i < elements.size(); i++) {
@@ -86,8 +88,10 @@ public final class HudRenderer {
         switch (e.id) {
             case "coords": return Math.max(72, 24 + Math.max(c.textWidth(xS, 9), Math.max(c.textWidth(yS, 9), c.textWidth(zS, 9))));
             case "keystrokes": return 70;
-            case "spotify": return 160;
+            case "spotify": return 172;
             case "player_hud": return Math.max(110, 42 + c.textWidth(nx.platform.username(), 9));
+            case "larp_wallet": case "larp_ticker": case "mining_rig": case "hodl_timer":
+                return LarpWidgets.width(c, nx, e);
             default: return 34 + c.textWidth(value(e), 9);
         }
     }
@@ -95,7 +99,8 @@ public final class HudRenderer {
     private float height(HudElement e) {
         switch (e.id) {
             case "coords": return 40;
-            case "spotify": return e.on("progress") && (music.hasTrack() && music.duration > 0) ? 44 : 34;
+            case "spotify": return 46;
+            case "larp_wallet": case "larp_ticker": case "mining_rig": case "hodl_timer": return LarpWidgets.height(e);
             case "keystrokes": return 68 + (e.on("space") ? 14 : 0) + (e.on("sprint") || e.on("sneak") ? 14 : 0);
             case "player_hud": return Math.max(34, 18 + 10 * ((e.on("health") ? 1 : 0) + (e.on("ping_line") ? 1 : 0) + (e.on("facing") ? 1 : 0)));
             default: return 18;
@@ -130,6 +135,10 @@ public final class HudRenderer {
             case "keystrokes": keystrokes(c, e, x, y, s, a, col, now); break;
             case "spotify": spotify(c, e, x, y, w, h, s, a, col, now); break;
             case "player_hud": playerHud(c, e, x, y, w, h, s, a, col); break;
+            case "larp_wallet": case "larp_ticker": case "mining_rig": case "hodl_timer":
+                panel(c, e, x, y, w, h, s, a);
+                LarpWidgets.draw(c, nx, e, x, y, w, h, s, a, col);
+                break;
             default: {
                 panel(c, e, x, y, w, h, s, a);
                 c.text(label(e), x + 7 * s, y + 5.5f * s, 7.5f * s, tint);
@@ -175,17 +184,20 @@ public final class HudRenderer {
 
     private void spotify(Canvas c, HudElement e, float x, float y, float w, float h, float s, float a, int col, long now) {
         panel(c, e, x, y, w, h, s, a);
-        boolean playing = music.status == NowPlaying.Status.PLAYING;
-        float tile = 22 * s, tx = x + 6 * s, ty = y + 6 * s;
-        c.round(tx, ty, tile, tile, 5 * s, Canvas.alpha(col, a * 0.22f));
-        // Decoration that shows play or pause; it does not follow the sound.
-        for (int i = 0; i < 4; i++) {
-            double wave = playing && e.on("bars") && !nx.effectsPaused()
-                    ? 0.5 + 0.5 * Math.sin((now % 100_000) / 1000.0 * (6.1 + i * 1.7) + i * 2.1) : i % 2 == 0 ? 0.25 : 0.55;
-            float bar = (float) (4 + 10 * wave) * s;
-            c.round(tx + (4.5f + i * 3.6f) * s, ty + tile - 4 * s - bar, 2.2f * s, bar, s, Canvas.alpha(col, a));
+        float tile = 34 * s, tx = x + 6 * s, ty = y + 6 * s;
+        if (music.hasTrack() && music.art != null && e.on("cover")) cover(c, music.art, tx, ty, tile, a);
+        else {
+            boolean playing = music.status == NowPlaying.Status.PLAYING;
+            c.round(tx, ty, tile, tile, 6 * s, Canvas.alpha(col, a * 0.22f));
+            // Decoration that shows play or pause; it does not follow the sound.
+            for (int i = 0; i < 4; i++) {
+                double wave = playing && e.on("bars") && !nx.effectsPaused()
+                        ? 0.5 + 0.5 * Math.sin((now % 100_000) / 1000.0 * (6.1 + i * 1.7) + i * 2.1) : i % 2 == 0 ? 0.25 : 0.55;
+                float bar = (float) (5 + 15 * wave) * s;
+                c.round(tx + (8 + i * 5.2f) * s, ty + tile - 7 * s - bar, 3 * s, bar, 1.4f * s, Canvas.alpha(col, a));
+            }
         }
-        float left = x + 34 * s, room = w - 40 * s;
+        float left = x + 46 * s, room = w - 53 * s;
         String title, second;
         if (music.hasTrack()) {
             title = music.title;
@@ -202,23 +214,55 @@ public final class HudRenderer {
             title = nx.lang.t("Can't read Spotify");
             second = nx.lang.t(nx.media.help());
         }
+        boolean progress = e.on("progress") && music.hasTrack() && music.duration > 0;
         int white = Canvas.alpha(0xFFF0F2F8, a), muted = Canvas.alpha(0xFFB4B9CA, a);
-        if (second.isEmpty()) c.text(c.fit(title, 9 * s, room), left, y + 12 * s, 9 * s, white);
-        else {
-            c.text(c.fit(title, 9 * s, room), left, y + 7 * s, 9 * s, white);
-            c.text(c.fit(second, 7 * s, room), left, y + 19.5f * s, 7 * s, muted);
-        }
-        if (h > 38 * s && music.duration > 0) {
+        float titleY = y + (progress ? 7 : second.isEmpty() ? 18 : 12) * s;
+        c.text(c.fit(title, 9 * s, room), left, titleY, 9 * s, white);
+        if (!second.isEmpty()) c.text(c.fit(second, 7 * s, room), left, titleY + (progress ? 11.5f : 14) * s, 7 * s, muted);
+        if (progress) {
             double at = music.positionAt(System.currentTimeMillis());
             String from = NowPlaying.time(at), to = NowPlaying.time(music.duration);
-            float row = y + 32.5f * s, size = 6 * s;
-            c.text(from, x + 6 * s, row, size, muted);
-            c.text(to, x + w - 6 * s - c.textWidth(to, size), row, size, muted);
-            float barX = x + 9 * s + Math.max(c.textWidth(from, size), 14 * s);
-            float barW = x + w - 9 * s - Math.max(c.textWidth(to, size), 14 * s) - barX;
+            float row = y + 32.5f * s, size = 6 * s, end = x + w - 7 * s;
+            c.text(from, left, row, size, muted);
+            c.text(to, end - c.textWidth(to, size), row, size, muted);
+            float barX = left + Math.max(c.textWidth(from, size), 13 * s) + 4 * s;
+            float barW = end - Math.max(c.textWidth(to, size), 13 * s) - 4 * s - barX;
             c.round(barX, row + 2 * s, barW, 2.5f * s, 1.2f * s, Canvas.alpha(0x44FFFFFF, a));
             c.round(barX, row + 2 * s, Math.max(2.5f * s, barW * (float) (at / music.duration)), 2.5f * s, 1.2f * s,
                     Canvas.alpha(col, a));
+        }
+    }
+
+    /**
+     * Draws the cover as a grid of small squares, about one per screen pixel, with rounded corners.
+     * The platforms batch rectangles, so this needs no texture code in either game version.
+     */
+    private static void cover(Canvas c, Artwork art, float x, float y, float size, float a) {
+        int n = Math.max(8, Math.min(Artwork.SIZE, Math.round(size / c.px)));
+        int[] pixels = art.pixels(n);
+        float radius = n * 0.16f;
+        for (int row = 0; row < n; row++) {
+            float top = y + size * row / n, height = y + size * (row + 1) / n - top;
+            int runStart = 0, runColor = 0;
+            for (int i = 0; i <= n; i++) {
+                int color = 0;
+                if (i < n) {
+                    // How far this square is into a corner's rounded-off area.
+                    float dx = Math.max(0, radius - Math.min(i + 0.5f, n - i - 0.5f));
+                    float dy = Math.max(0, radius - Math.min(row + 0.5f, n - row - 0.5f));
+                    float inside = Math.max(0, Math.min(1, radius - (float) Math.sqrt(dx * dx + dy * dy) + 0.5f));
+                    color = Canvas.alpha(pixels[row * n + i], a * inside);
+                }
+                // Neighbours of the same colour are drawn as one rectangle.
+                if (i == n || color != runColor) {
+                    if (i > runStart && runColor >>> 24 != 0) {
+                        float from = x + size * runStart / n;
+                        c.rect(from, top, x + size * i / n - from, height, runColor);
+                    }
+                    runStart = i;
+                    runColor = color;
+                }
+            }
         }
     }
 
@@ -239,17 +283,5 @@ public final class HudRenderer {
     public static String facing(float yaw) {
         String[] d = {"South", "West", "North", "East"};
         return d[Math.floorMod(Math.round(yaw / 90f), 4)];
-    }
-
-    /** Schematic preview for the dashboard card. */
-    public void miniature(Canvas c, float x, float y, float w, float h, int accent) {
-        for (HudElement e : elements) {
-            if (!e.enabled) continue;
-            boolean keys = e.id.equals("keystrokes");
-            float ew = keys ? 18 : e.id.equals("player_hud") ? 30 : 22, eh = keys ? 14 : e.id.equals("coords") || e.id.equals("player_hud") ? 7 : 3;
-            c.round(x + 2 + (w - 4 - ew) * e.fx, y + 2 + (h - 4 - eh) * e.fy, ew, eh, 2, Canvas.alpha(e.tint.resolve(accent), 0.7f));
-        }
-        c.rect(x + w / 2 - 3, y + h / 2, 7, c.px, 0x88FFFFFF);
-        c.rect(x + w / 2, y + h / 2 - 3, c.px, 7, 0x88FFFFFF);
     }
 }

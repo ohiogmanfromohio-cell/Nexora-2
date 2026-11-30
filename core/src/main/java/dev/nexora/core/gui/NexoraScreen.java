@@ -5,27 +5,33 @@ import dev.nexora.core.Module;
 import dev.nexora.core.hud.HudRenderer;
 import java.util.*;
 
-/** The main NEXORA window: sidebar, search, and eleven pages. */
+/** The main NEXORA window: a side list of pages, module list with settings beside it, and a status bar. */
 public final class NexoraScreen extends Widgets {
     public enum Page {
         HOME("Home", null), COMBAT("Combat", Category.COMBAT), MOVEMENT("Movement", Category.MOVEMENT),
         VISUALS("Visuals", Category.VISUALS), PLAYER("Player", Category.PLAYER), WORLD("World", Category.WORLD),
-        HUD("HUD", Category.HUD), CROSSHAIR("Crosshair", Category.CROSSHAIR, 10), SKIN("Skin", null, 7),
-        FRIENDS("Friends", null, 8), SETTINGS("Settings", null, 9);
+        HUD("HUD", Category.HUD), CROSSHAIR("Crosshair", Category.CROSSHAIR), BITCOIN("Bitcoin Larp", Category.BITCOIN),
+        SKIN("Skin", null), FRIENDS("Friends", null), SETTINGS("Settings", null);
         final String title;
         final Category category;
-        private final int iconIndex;
-        Page(String t, Category c) { this(t, c, -1); }
-        Page(String t, Category c, int icon) { title = t; category = c; iconIndex = icon; }
-        int icon() { return iconIndex < 0 ? ordinal() : iconIndex; }
+        Page(String t, Category c) { title = t; category = c; }
+        /** Pages that list modules with the chosen one's settings beside them. */
+        boolean split() { return category != null && category != Category.CROSSHAIR; }
     }
 
-    private final HudRenderer preview;
+    /** Side list order. A null starts a new group with the heading that follows it. */
+    private static final Object[] RAIL = {Page.HOME, null, "Modules", Page.COMBAT, Page.MOVEMENT, Page.VISUALS,
+        Page.PLAYER, Page.WORLD, Page.HUD, null, "Extras", Page.CROSSHAIR, Page.BITCOIN, null, "You", Page.SKIN,
+        Page.FRIENDS, Page.SETTINGS};
+    private static final float STATUS = 18, HEADER = 32, ROW = 22;
+
     private final Runnable openEditor;
     private Page page = Page.HOME;
-    private final Set<String> expanded = new HashSet<>();
+    /** The module whose settings are open on each page. */
+    private final Map<Page, String> selected = new EnumMap<>(Page.class);
     private final float[] scroll = new float[Page.values().length];
-    private float maxScroll;
+    private final float[] detailScroll = new float[Page.values().length];
+    private float maxScroll, maxDetail, detailLeft = Float.MAX_VALUE;
     private String highlight, reveal;
     private float highlightTime;
     private boolean skinLayer = true;
@@ -37,12 +43,15 @@ public final class NexoraScreen extends Widgets {
 
     public NexoraScreen(Nexora nx, HudRenderer preview, Runnable openEditor) {
         super(nx);
-        this.preview = preview;
         this.openEditor = openEditor;
     }
 
     public Page page() { return page; }
-    public boolean isExpanded(String moduleId) { return expanded.contains(moduleId); }
+    public boolean isExpanded(String moduleId) {
+        Module m = nx.modules.get(moduleId);
+        for (Page p : Page.values()) if (p.category == m.category) return moduleId.equals(selected.get(p));
+        return false;
+    }
     /** True while a keybind capture or text field should receive keys before global shortcuts. */
     public boolean wantsKeys() { return capturing != null || focus != null; }
 
@@ -57,17 +66,21 @@ public final class NexoraScreen extends Widgets {
     }
 
     public void reveal(Module m) {
-        for (Page p : Page.values()) if (p.category == m.category) go(p);
-        expanded.add(m.id);
+        for (Page p : Page.values()) if (p.category == m.category) {
+            go(p);
+            selected.put(p, m.id);
+            detailScroll[p.ordinal()] = 0;
+        }
         highlight = reveal = m.id;
-        highlightTime = 2.2f;
+        highlightTime = 1.6f;
         fields.remove("search");
         focus = null;
     }
 
     public void scroll(float amount) {
         int i = page.ordinal();
-        scroll[i] = Math.max(0, Math.min(maxScroll, scroll[i] - amount * 24));
+        if (page.split() && mx >= detailLeft) detailScroll[i] = Math.max(0, Math.min(maxDetail, detailScroll[i] - amount * 24));
+        else scroll[i] = Math.max(0, Math.min(maxScroll, scroll[i] - amount * 24));
     }
 
     @Override protected void submit(String id) {
@@ -87,64 +100,86 @@ public final class NexoraScreen extends Widgets {
     public void render(Canvas canvas, float sw, float sh, float mouseX, float mouseY, float delta) {
         begin(canvas, mouseX, mouseY, delta);
         sampleFps();
+        detailLeft = Float.MAX_VALUE;
         float open = anim("open", 1);
-        c.rect(0, 0, sw, sh, Canvas.alpha(0xA0030408, open));
+        c.rect(0, 0, sw, sh, Canvas.alpha(0x99000000, open));
 
         float w = Math.min(sw - 16, 700), h = Math.min(sh - 16, 420);
-        float x = (sw - w) / 2, y = (sh - h) / 2 + (1 - open) * 10;
+        float x = (sw - w) / 2, y = (sh - h) / 2 + (1 - open) * 6;
         boolean compact = w < 520;
-        float side = compact ? 38 : 138;
+        float side = compact ? 68 : 112;
 
-        c.shadow(x, y, w, h, 12, 0x000000, 1.6f);
-        c.halo(x, y, w, h, 12, accent & 0xFFFFFF, 0.55f * open);
-        c.round(x, y, w, h, 12, surf[0]);
-        sidebar(x, y, side, h, compact);
-        c.rect(x + side, y + 8, c.px, h - 16, surf[4]);
-        c.outline(x, y, w, h, 12, surf[4]);
-        // A light along the top edge, brightest in the middle.
-        for (int i = 0; i < 24; i++) {
-            float strength = (float) Math.sin(Math.PI * (i + 0.5f) / 24);
-            c.rect(x + 14 + (w - 28) * i / 24, y, (w - 28) / 24, 1, Canvas.alpha(accent, strength * strength));
-        }
+        c.rect(x + 3, y + 3, w, h, 0x55000000);
+        c.round(x, y, w, h, R, surf[0]);
+        rail(x, y, side, h - STATUS, compact);
+        c.rect(x + side, y, c.px, h - STATUS, surf[4]);
+        statusBar(x, y + h - STATUS, w, compact);
+        c.outline(x, y, w, h, R, surf[4]);
 
         float cx = x + side + 10, cw = w - side - 20;
-        float chipW = Math.min(150, cw * 0.36f);
-        textField("search", cx, y + 10, cw - chipW - 8, t("Search modules and settings"), 20);
-        Icons.search(c, cx + 7, y + 15.5f, MUTED);
-        playerChip(cx + cw - chipW, y + 10, chipW);
+        float searchW = Math.min(180, cw * 0.5f);
+        c.text(c.fit(t(page.title), 12, cw - searchW - 8), cx, y + 10, 12, TEXT);
+        textField("search", cx + cw - searchW, y + 6, searchW, t("Search modules and settings"), 18);
+        Icons.search(c, cx + cw - searchW + 6, y + 11.5f, MUTED);
 
-        float top = y + 38, viewH = h - 46;
+        float top = y + HEADER, viewH = h - HEADER - STATUS - 6;
+        if (page.split()) split(cx, top, cw, viewH);
+        else scrolled(cx, top, cw, viewH);
+        highlightTime = Math.max(0, highlightTime - dt);
+        searchResults(cx + cw - searchW - Math.min(70, cw - searchW), y + 29, searchW + Math.min(70, cw - searchW));
+    }
+
+    private void scrolled(float cx, float top, float cw, float viewH) {
         float p = anim("page", 1);
         int i = page.ordinal();
         clip(cx - 2, top, cw + 4, viewH);
-        float cy = top + 2 - scroll[i] + (1 - p) * 8;
-        if (page != Page.HOME) {
-            c.text(t(page.title), cx, cy, 15, TEXT);
-            c.round(cx, cy + 19, 18, 2, 1, accent);
-            cy += 28;
-        }
+        float start = top + 1 - scroll[i];
         float end;
         switch (page) {
-            case HOME: end = home(cx, cy, cw); break;
-            case HUD: end = hudPage(cx, cy, cw); break;
-            case CROSSHAIR: end = crosshairPage(cx, cy, cw); break;
-            case SKIN: end = skinPage(cx, cy, cw); break;
-            case FRIENDS: end = friendsPage(cx, cy, cw); break;
-            case SETTINGS: end = settingsPage(cx, cy, cw); break;
-            default: end = moduleGrid(nx.modules.in(page.category), cx, cy, cw, top);
+            case HOME: end = home(cx, start, cw); break;
+            case CROSSHAIR: end = crosshairPage(cx, start, cw); break;
+            case SKIN: end = skinPage(cx, start, cw); break;
+            case FRIENDS: end = friendsPage(cx, start, cw); break;
+            default: end = settingsPage(cx, start, cw);
         }
-        float contentH = end - (top + 2 - scroll[i] + (1 - p) * 8) + 6;
+        float contentH = end - start + 4;
         unclip();
         maxScroll = Math.max(0, contentH - viewH);
         scroll[i] = Math.min(scroll[i], maxScroll);
-        if (maxScroll > 0) {
-            float bar = Math.max(20, viewH * viewH / contentH);
-            c.round(cx + cw + 4, top + (viewH - bar) * scroll[i] / maxScroll, 2, bar, 1, 0x44FFFFFF);
-        }
+        scrollBar(cx + cw + 4, top, viewH, contentH, scroll[i], maxScroll);
         // Fade the incoming page in with a veil in the window colour.
-        if (p < 1) c.rect(cx - 2, top, cw + 4, viewH, Canvas.alpha(surf[0], (1 - p) * 0.85f));
-        highlightTime = Math.max(0, highlightTime - dt);
-        searchResults(cx, y + 33, cw - chipW - 8);
+        if (p < 1) c.rect(cx - 2, top, cw + 4, viewH, Canvas.alpha(surf[0], (1 - p) * 0.8f));
+    }
+
+    private void scrollBar(float x, float top, float viewH, float contentH, float at, float max) {
+        if (max <= 0) return;
+        float bar = Math.max(20, viewH * viewH / contentH);
+        c.rect(x, top + (viewH - bar) * at / max, 2, bar, 0x55FFFFFF);
+    }
+
+    /** The live numbers, visible from every page. Items that do not fit are left out. */
+    private void statusBar(float x, float y, float w, boolean compact) {
+        c.rect(x, y, w, STATUS, surf[1]);
+        c.rect(x, y, w, c.px, surf[4]);
+        int ping = nx.platform.ping();
+        String[][] items = {
+            {"FPS", Integer.toString(nx.platform.fps())},
+            {t("Ping"), ping < 0 ? "--" : ping + " ms"},
+            {t("Modules"), nx.modules.enabledCount() + " / " + nx.modules.all().size()},
+            {t("Profile"), nx.config.profile()},
+            {t("Session"), PlayStats.format(nx.config.stats.sessionSeconds())},
+        };
+        float at = x + 8;
+        for (String[] item : items) {
+            float label = c.textWidth(item[0], 7), value = c.textWidth(item[1], 7);
+            if (at + label + value + 4 > x + w - 8) break;
+            c.text(item[0], at, y + 6, 7, FAINT);
+            c.text(item[1], at + label + 4, y + 6, 7, TEXT);
+            at += label + value + 18;
+        }
+        String hint = Keys.name(nx.prefs.guiKey.key) + " " + t("closes");
+        float hw = c.textWidth(hint, 7);
+        if (!compact && at + hw < x + w - 8) c.text(hint, x + w - 8 - hw, y + 6, 7, FAINT);
     }
 
     private void sampleFps() {
@@ -157,53 +192,54 @@ public final class NexoraScreen extends Widgets {
         }
     }
 
-    private void sidebar(float x, float y, float w, float h, boolean compact) {
-        c.round(x + 3, y + 3, w - 4, h - 6, 10, surf[1]);
-        // Short windows drop the tagline to leave room for the page list.
-        boolean tagline = !compact && h >= 300;
-        if (compact) Logo.tile(c, x + 9, y + 10, 20, accent);
-        else {
-            Logo.tile(c, x + 13, y + 12, 24, accent);
-            c.text("NEXORA", x + 44, y + 18, 14, TEXT);
+    private void rail(float x, float y, float w, float h, boolean compact) {
+        c.rect(x, y, w, h, surf[1]);
+        Logo.bolt(c, x + 9, y + 9, 8, 13, accent);
+        c.text("NEXORA", x + 21, y + 11, compact ? 9 : 11, TEXT);
+
+        // Short windows drop the group headings and the player row to fit every page.
+        boolean roomy = h >= 300;
+        float top = y + (roomy ? 34 : 28), bottom = y + h - (roomy ? 26 : 2);
+        float units = Page.values().length + (roomy ? 3 * 0.8f : 0);
+        float rowH = Math.min(21, (bottom - top) / units);
+        float at = top;
+        for (Object entry : RAIL) {
+            if (entry == null) continue;
+            if (entry instanceof String) {
+                if (roomy) {
+                    c.text(t((String) entry).toUpperCase(Locale.ROOT), x + 9, at + rowH * 0.8f - 9, 6, FAINT);
+                    at += rowH * 0.8f;
+                }
+                continue;
+            }
+            Page p = (Page) entry;
+            boolean sel = p == page, hov = hover(x, at, w, rowH);
+            if (sel || hov) c.rect(x, at, w, rowH, sel ? surf[3] : 0x0EFFFFFF);
+            if (sel) c.rect(x, at, 2, rowH, accent);
+            float size = Math.min(8.5f, rowH - 3);
+            c.text(c.fit(t(p.title), size, w - (compact ? 10 : 26)), x + 9, at + (rowH - size) / 2, size,
+                    sel || hov ? TEXT : MUTED);
+            if (!compact && p.split()) {
+                long on = nx.modules.in(p.category).stream().filter(m -> m.enabled).count();
+                String count = Long.toString(on);
+                if (on > 0) c.text(count, x + w - 8 - c.textWidth(count, 7), at + (rowH - 7) / 2, 7, sel ? accent : FAINT);
+            }
+            hit(x, at, w, rowH, () -> go(p));
+            at += rowH;
         }
-        if (tagline) c.text(c.fit("See the game differently", 8, w - 18), x + 13, y + 43, 8, 0xFFC3C8DA);
-        Page[] pages = Page.values();
-        float top = y + (tagline ? 59 : 38);
-        float rowH = Math.min(25, (y + h - 34 - top) / pages.length);
-        float ind = anim("nav", page.ordinal());
-        c.round(x + 7, top + ind * rowH + 1, w - 12, rowH - 2, 7, Canvas.alpha(accent, 0.24f));
-        c.outline(x + 7, top + ind * rowH + 1, w - 12, rowH - 2, 7, Canvas.alpha(accent, 0.45f));
-        c.round(x + 7, top + ind * rowH + 5, 2, rowH - 10, 1, accent);
-        for (Page p : pages) {
-            float ry = top + p.ordinal() * rowH;
-            boolean sel = p == page, hov = hover(x + 7, ry, w - 12, rowH);
-            if (hov && !sel) c.round(x + 7, ry + 1, w - 12, rowH - 2, 7, 0x12FFFFFF);
-            int col = sel ? TEXT : hov ? 0xFFD3D7E6 : 0xFF9BA1B6;
-            float slide = anim("nudge:" + p.name(), hov && !sel ? 2 : 0);
-            Icons.draw(c, p.icon(), x + 16 + slide, ry + rowH / 2 - 5, 10, sel ? accent : col);
-            if (!compact) c.text(t(p.title), x + 35 + slide, ry + rowH / 2 - 4.5f, 9, col);
-            hit(x + 7, ry, w - 12, rowH, () -> go(p));
-        }
-        boolean in = nx.platform.inWorld();
-        c.round(x + 14, y + h - 22, 5, 5, 2.5f, in ? GOOD : FAINT);
-        if (!compact) {
-            c.text(c.fit(nx.platform.session(), 7.5f, w - 34), x + 24, y + h - 27, 7.5f, TEXT);
-            c.text(t("Session") + " " + PlayStats.format(nx.config.stats.sessionSeconds()), x + 24, y + h - 16, 7, MUTED);
+        if (roomy) {
+            c.rect(x, bottom, w, c.px, surf[4]);
+            avatar(nx.platform.username(), x + 8, bottom + 6, 14);
+            c.text(c.fit(nx.platform.username(), 7.5f, w - 32), x + 27, bottom + 9.5f, 7.5f, TEXT);
+            hit(x, bottom, w, 26, () -> go(Page.SKIN));
         }
     }
 
     private void avatar(String name, float x, float y, float s) {
         if (!c.head(name, x, y, s)) {
-            c.round(x, y, s, s, s / 4, Canvas.alpha(accent, 0.35f));
+            c.round(x, y, s, s, R, surf[3]);
             c.textCentered(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT), x + s / 2, y + s / 2 - s * 0.28f, s * 0.55f, TEXT);
         }
-    }
-
-    private void playerChip(float x, float y, float w) {
-        c.round(x, y, w, 20, 6, surf[2]);
-        avatar(nx.platform.username(), x + 4, y + 3, 14);
-        c.text(c.fit(nx.platform.username(), 8, w - 28), x + 23, y + 6, 8, TEXT);
-        hit(x, y, w, 20, () -> go(Page.SKIN));
     }
 
     private void searchResults(float x, float y, float w) {
@@ -211,14 +247,14 @@ public final class NexoraScreen extends Widgets {
         if (q.trim().isEmpty()) return;
         List<Search.Result> results = Search.find(nx.modules, q, 7);
         float h = Math.max(1, results.size()) * 24 + 8;
-        c.shadow(x, y, w, h, 8, 0x000000, 1.2f);
-        c.round(x, y, w, h, 8, surf[1] | 0xFF000000);
-        c.outline(x, y, w, h, 8, surf[4]);
+        c.rect(x + 3, y + 3, w, h, 0x66000000);
+        c.round(x, y, w, h, R, surf[1] | 0xFF000000);
+        c.outline(x, y, w, h, R, surf[4]);
         block(x, y, w, h);
         if (results.isEmpty()) { c.text(t("No results"), x + 10, y + 12, 8, MUTED); return; }
         float ry = y + 4;
         for (Search.Result r : results) {
-            if (hover(x + 4, ry, w - 8, 23)) c.round(x + 4, ry, w - 8, 23, 5, Canvas.alpha(accent, 0.18f));
+            if (hover(x + 4, ry, w - 8, 23)) c.rect(x + 4, ry, w - 8, 23, surf[3]);
             String title = r.setting() == null ? r.module().name : r.module().name + "  ›  " + r.setting().name;
             c.text(c.fit(title, 8, w - 80), x + 10, ry + 3, 8, TEXT);
             c.text(c.fit(r.module().description, 7, w - 80), x + 10, ry + 13, 7, MUTED);
@@ -236,25 +272,112 @@ public final class NexoraScreen extends Widgets {
 
     // ---------------------------------------------------------------- module pages
 
-    private float moduleGrid(List<Module> list, float x, float y, float w, float viewTop) {
-        int cols = w >= 330 ? 2 : 1;
-        float gap = 8, cw = (w - gap * (cols - 1)) / cols;
-        float[] ys = new float[cols];
-        Arrays.fill(ys, y);
-        for (int i = 0; i < list.size(); i++) {
-            Module m = list.get(i);
-            int col = i % cols;
-            float mxp = x + col * (cw + gap), myp = ys[col];
-            if (m.id.equals(reveal)) {
-                int pi = page.ordinal();
-                scroll[pi] = Math.max(0, scroll[pi] + myp - viewTop - 4);
-                reveal = null;
-            }
-            ys[col] += moduleCard(m, mxp, myp, cw) + gap;
+    /** The module list on the left and the chosen module's settings on the right. */
+    private void split(float x, float y, float w, float h) {
+        if (page == Page.HUD) {
+            button(x, y, buttonWidth(t("Edit HUD")), t("Edit HUD"), true, openEditor);
+            y += 24; h -= 24;
+        } else if (page == Page.BITCOIN) {
+            float used = larpBar(x, y, w);
+            y += used; h -= used;
         }
-        float end = y;
-        for (float v : ys) end = Math.max(end, v);
-        return end;
+        List<Module> list = nx.modules.in(page.category);
+        String id = selected.get(page);
+        Module chosen = list.get(0);
+        for (Module m : list) if (m.id.equals(id)) chosen = m;
+        selected.put(page, chosen.id);
+        float p = anim("page", 1);
+        float listW = Math.min(190, Math.max(86, w * 0.4f));
+        moduleList(list, chosen, x, y, listW, h);
+        detailLeft = x + listW + 8;
+        detail(chosen, detailLeft, y, w - listW - 8, h);
+        if (p < 1) c.rect(x - 2, y, w + 4, h, Canvas.alpha(surf[0], (1 - p) * 0.8f));
+    }
+
+    private float larpBar(float x, float y, float w) {
+        List<Module> list = nx.modules.in(Category.BITCOIN);
+        float all = buttonWidth(t("All on")), none = buttonWidth(t("All off")), edit = buttonWidth(t("Edit HUD"));
+        button(x, y, all, t("All on"), true, () -> { list.forEach(m -> m.enabled = true); nx.changed(); });
+        button(x + all + 4, y, none, t("All off"), false, () -> { list.forEach(m -> m.enabled = false); nx.changed(); });
+        button(x + all + none + 8, y, edit, t("Edit HUD"), false, openEditor);
+        String note = t("Pretend only: no real money, market or mining");
+        float left = x + all + none + edit + 16;
+        // On narrow windows the note moves to its own line instead of being cut off.
+        if (c.textWidth(note, 7) <= x + w - left) {
+            c.text(note, left, y + 6, 7, MUTED);
+            return 24;
+        }
+        c.text(c.fit(note, 7, w), x, y + 23, 7, MUTED);
+        return 34;
+    }
+
+    private void moduleList(List<Module> list, Module chosen, float x, float y, float w, float h) {
+        card(x, y, w, h);
+        int pi = page.ordinal();
+        float contentH = list.size() * ROW + 2;
+        maxScroll = Math.max(0, contentH - h);
+        if (reveal != null) {
+            for (int i = 0; i < list.size(); i++)
+                if (list.get(i).id.equals(reveal)) scroll[pi] = Math.max(0, i * ROW - h / 2);
+            reveal = null;
+        }
+        scroll[pi] = Math.min(scroll[pi], maxScroll);
+        clip(x, y + 1, w, h - 2);
+        float ry = y + 1 - scroll[pi];
+        for (Module m : list) {
+            boolean sel = m == chosen, hov = hover(x, ry, w, ROW);
+            if (sel || hov) c.rect(x + 1, ry, w - 2, ROW, sel ? surf[3] : 0x0EFFFFFF);
+            if (sel) c.rect(x + 1, ry, 2, ROW, accent);
+            if (m.id.equals(highlight) && highlightTime > 0)
+                c.outline(x + 2, ry + 1, w - 4, ROW - 2, R, Canvas.alpha(accent, Math.min(1, highlightTime)));
+            c.text(c.fit(m.name, 8.5f, w - 40), x + 10, ry + 7, 8.5f, m.enabled || sel ? TEXT : MUTED);
+            hit(x, ry, w, ROW, () -> { selected.put(page, m.id); detailScroll[pi] = 0; });
+            toggle(m.id, x + w - 28, ry + 5, m.enabled, () -> m.enabled = !m.enabled);
+            ry += ROW;
+        }
+        unclip();
+        scrollBar(x + w - 3, y, h, contentH, scroll[pi], maxScroll);
+    }
+
+    private void detail(Module m, float x, float y, float w, float h) {
+        card(x, y, w, h);
+        int pi = page.ordinal();
+        clip(x, y + 1, w, h - 2);
+        float start = y + 10 - detailScroll[pi], sy = start;
+        c.text(c.fit(m.name, 11, w - 20), x + 10, sy, 11, TEXT);
+        sy += 17;
+        for (String line : wrap(describe(m), 7.5f, w - 20)) {
+            c.text(line, x + 10, sy, 7.5f, MUTED);
+            sy += 10;
+        }
+        sy += 4;
+        String state = t(m.enabled ? "Enabled" : "Disabled");
+        button(x + 10, sy, Math.max(64, buttonWidth(state)), state, m.enabled, () -> { m.enabled = !m.enabled; nx.changed(); });
+        sy += 26;
+        c.rect(x + 10, sy, w - 20, c.px, surf[4]);
+        sy += 7;
+        for (Setting s : m.settings) if (s.isVisible()) sy += settingRow(m.id, s, x + 10, sy, w - 20) + 4;
+        sy += settingRow(m.id, m.bind, x + 10, sy, w - 20) + 4;
+        unclip();
+        float contentH = sy - start + 14;
+        maxDetail = Math.max(0, contentH - h);
+        detailScroll[pi] = Math.min(detailScroll[pi], maxDetail);
+        scrollBar(x + w - 3, y, h, contentH, detailScroll[pi], maxDetail);
+    }
+
+    /** Breaks text into lines no wider than the space available. */
+    private List<String> wrap(String text, float size, float width) {
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (String word : text.split(" ")) {
+            String longer = line.isEmpty() ? word : line + " " + word;
+            if (!line.isEmpty() && c.textWidth(longer, size) > width) {
+                lines.add(line);
+                line = word;
+            } else line = longer;
+        }
+        if (!line.isEmpty()) lines.add(c.fit(line, size, width));
+        return lines;
     }
 
     /** FPS Boost reports what it has actually changed, so it is clear whether it did anything. */
@@ -264,46 +387,10 @@ public final class NexoraScreen extends Widgets {
                 : t("Video settings changed") + ": " + nx.videoChanges;
     }
 
-    private float moduleCard(Module m, float x, float y, float w) {
-        float t = anim("ex:" + m.id, expanded.contains(m.id) ? 1 : 0);
-        float full = anim("h:" + m.id, measured.getOrDefault(m.id, 0f));
-        float h = 38 + full * t;
-        card(x, y, w, h);
-        float lit = anim("on:" + m.id, m.enabled ? 1 : 0);
-        if (lit > 0.01f) {
-            c.round(x + 1, y + 1, w - 2, 36, 7, Canvas.alpha(accent, 0.09f * lit));
-            c.outline(x, y, w, h, 8, Canvas.alpha(accent, 0.55f * lit));
-        } else if (hover(x, y, w, 38)) c.outline(x, y, w, h, 8, 0x33FFFFFF);
-        if (m.id.equals(highlight) && highlightTime > 0)
-            c.outline(x - 1, y - 1, w + 2, h + 2, 9, Canvas.alpha(accent, Math.min(1, highlightTime)));
-        if (m.enabled) c.round(x, y + 10, 2, 18, 1, accent);
-        c.text(c.fit(m.name, 9.5f, w - 62), x + 10, y + 9, 9.5f, TEXT);
-        c.text(c.fit(describe(m), 7.2f, w - 62), x + 10, y + 23, 7.2f, MUTED);
-        hit(x, y, w, 38, () -> { if (!expanded.remove(m.id)) expanded.add(m.id); });
-        toggle(m.id, x + w - 48, y + 13, m.enabled, () -> m.enabled = !m.enabled);
-        Icons.chevron(c, x + w - 13, y + 19, t, MUTED);
-        if (t > 0.01f) {
-            clip(x, y + 38, w, Math.max(0, h - 40));
-            c.rect(x + 10, y + 38, w - 20, c.px, surf[4]);
-            float sy = y + 44;
-            for (Setting s : m.settings) if (s.isVisible()) sy += settingRow(m.id, s, x + 10, sy, w - 20) + 3;
-            sy += settingRow(m.id, m.bind, x + 10, sy, w - 20) + 3;
-            unclip();
-            float target = sy - (y + 38) + 4;
-            if (!measured.containsKey(m.id)) animFrom("h:" + m.id, target);
-            measured.put(m.id, target);
-        }
-        return h;
-    }
-    private final Map<String, Float> measured = new HashMap<>();
-
-    private float hudPage(float x, float y, float w) {
-        button(x, y, buttonWidth(t("Edit HUD")), t("Edit HUD"), true, openEditor);
-        return moduleGrid(nx.modules.in(Category.HUD), x, y + 26, w, y - 22);
-    }
-
     // ---------------------------------------------------------------- crosshair
 
+    /** Heights of panels measured on the previous frame. */
+    private final Map<String, Float> measured = new HashMap<>();
     private boolean mirror = true;
     private boolean paintValue;
     private int lastCellX = -1, lastCellY = -1;
@@ -338,8 +425,8 @@ public final class NexoraScreen extends Widgets {
             String name = names[i];
             float bx = x + 6 + (i % cols) * tw, by = y + 6 + (i / cols) * th;
             boolean sel = style.is(name);
-            c.round(bx + 2, by + 2, tw - 4, th - 4, 6, sel ? Canvas.alpha(accent, 0.25f) : hover(bx, by, tw, th) ? surf[3] : 0xFF0C0E14);
-            if (sel) c.outline(bx + 2, by + 2, tw - 4, th - 4, 6, accent);
+            c.round(bx + 2, by + 2, tw - 4, th - 4, R, sel || hover(bx, by, tw, th) ? surf[3] : surf[1] | 0xFF000000);
+            if (sel) c.outline(bx + 2, by + 2, tw - 4, th - 4, R, accent);
             Setting.Pixels p = Crosshairs.pixels(m, name);
             if (p.isEmpty()) c.textCentered("+", bx + tw / 2, by + 8, 14, FAINT);
             else CrosshairArt.draw(c, p, bx + tw / 2, by + 17, 1.6f, 0xFFFFFFFF, 1, false);
@@ -429,10 +516,10 @@ public final class NexoraScreen extends Widgets {
         float pw = (w - 28) / 3;
         for (int i = 0; i < 3; i++) {
             float px = x + 10 + i * (pw + 4);
-            c.round(px, y + 26, pw, 46, 6, backdrops[i]);
+            c.round(px, y + 26, pw, 46, R, backdrops[i]);
             // Shown at true in-game size.
             CrosshairArt.draw(c, p, px + pw / 2, y + 49, (float) m.num("scale") * c.px,
-                    m.color("color", accent), (float) m.num("opacity"), m.on("outline"));
+                    m.color("color", nx.prefs.accentColor()), (float) m.num("opacity"), m.on("outline"));
         }
         float sy = y + 82;
         for (Setting s : m.settings)
@@ -444,138 +531,94 @@ public final class NexoraScreen extends Widgets {
 
     // ---------------------------------------------------------------- home
 
-    private void banner(float x, float y, float w, float h) {
-        card(x, y, w, h);
-        int steps = 28;
-        for (int i = 0; i < steps; i++) {
-            float strength = 1 - (float) i / steps;
-            c.rect(x + 6 + (w - 12) * i / steps, y + 1, (w - 12) / steps, h - 2, Canvas.alpha(accent, 0.2f * strength * strength));
-        }
-        Logo.bolt(c, x + w - 52, y + 5, 34, h - 10, Canvas.alpha(accent, 0.28f));
-        c.text(c.fit(t("Welcome back") + ", " + nx.platform.username(), 14, w - 80), x + 14, y + 13, 14, TEXT);
-        long on = nx.modules.enabledCount();
-        c.text(c.fit(on + " " + t("modules active") + "  •  " + Keys.name(nx.prefs.guiKey.key) + " " + t("opens this menu"),
-                8, w - 80), x + 14, y + 33, 8, 0xFFC3C8DA);
+    private float home(float x, float y, float w) {
+        fpsPanel(x, y, w, 70);
+        y += 78;
+        boolean two = w >= 330;
+        float rightW = two ? Math.min(240, w * 0.46f) : w;
+        float leftW = two ? w - rightW - 8 : w;
+        float left = activeList(x, y, leftW);
+        float rx = two ? x + leftW + 8 : x;
+        float ry = two ? y : left + 8;
+        ry = sessionPanel(rx, ry, rightW) + 8;
+        return Math.max(left, shortcuts(rx, ry, rightW));
     }
 
-    private float home(float x, float y, float w) {
-        banner(x, y, w, 52);
-        y += 60;
-        float gap = 8;
-        int cols = w >= 420 ? 3 : w >= 290 ? 2 : 1;
-        float cw = (w - gap * (cols - 1)) / cols, ch = 98;
-        float[][] at = new float[6][];
-        for (int i = 0; i < 6; i++) at[i] = new float[]{x + (i % cols) * (cw + gap), y + (i / cols) * (ch + gap)};
-        playerCard(at[0][0], at[0][1], cw, ch);
-        fpsCard(at[1][0], at[1][1], cw, ch);
-        moduleCountCard(at[2][0], at[2][1], cw, ch);
-        profileCard(at[3][0], at[3][1], cw, ch);
-        friendsCard(at[4][0], at[4][1], cw, ch);
-        hudCard(at[5][0], at[5][1], cw, ch);
-        return activeList(x, y + ((6 + cols - 1) / cols) * (ch + gap), w);
+    private void fpsPanel(float x, float y, float w, float h) {
+        card(x, y, w, h);
+        c.text("FPS", x + 10, y + 8, 7.5f, MUTED);
+        c.text(Integer.toString(nx.platform.fps()), x + 10, y + 18, 24, TEXT);
+        int from = fpsHistory.length - fpsCount;
+        float lo = Float.MAX_VALUE, hi = 0, sum = 0;
+        for (int i = from; i < fpsHistory.length; i++) {
+            lo = Math.min(lo, fpsHistory[i]);
+            hi = Math.max(hi, fpsHistory[i]);
+            sum += fpsHistory[i];
+        }
+        if (fpsCount > 0) c.text(c.fit(t("Low") + " " + Math.round(lo) + "   " + t("Average") + " " + Math.round(sum / fpsCount)
+                + "   " + t("High") + " " + Math.round(hi), 7, w * 0.38f), x + 10, y + 52, 7, MUTED);
+        // One bar per half second, measured from zero so a drop looks as big as it is.
+        float gx = x + w * 0.42f, gw = w * 0.58f - 10, gy = y + 10, gh = h - 20;
+        float step = gw / fpsHistory.length, top = Math.max(60, hi * 1.1f);
+        for (int i = from; i < fpsHistory.length; i++) {
+            float bar = Math.max(c.px, gh * fpsHistory[i] / top);
+            c.rect(gx + i * step, gy + gh - bar, step * 0.7f, bar,
+                    i == fpsHistory.length - 1 ? accent : Canvas.alpha(accent, 0.38f));
+        }
+        c.rect(gx, gy + gh, gw, c.px, surf[4]);
     }
 
     private void stat(String k, String v, float x, float y, float w) {
         c.text(k, x, y, 7.5f, MUTED);
-        c.text(v, x + w - c.textWidth(v, 7.5f), y, 7.5f, TEXT);
+        String shown = c.fit(v, 7.5f, w - c.textWidth(k, 7.5f) - 6);
+        c.text(shown, x + w - c.textWidth(shown, 7.5f), y, 7.5f, TEXT);
     }
 
-    private void playerCard(float x, float y, float w, float h) {
+    private float sessionPanel(float x, float y, float w) {
+        float h = 82;
         card(x, y, w, h);
-        avatar(nx.platform.username(), x + 10, y + 10, 28);
-        c.text(c.fit(nx.platform.username(), 10, w - 54), x + 46, y + 15, 10, TEXT);
-        c.text(t("Player"), x + 46, y + 28, 7, accent);
         PlayStats s = nx.config.stats;
-        stat(t("Session"), PlayStats.format(s.sessionSeconds()), x + 10, y + 48, w - 20);
-        stat(t("Today"), PlayStats.format(s.todaySeconds()), x + 10, y + 63, w - 20);
-        stat(t("Streak"), s.streak() + " " + t(s.streak() == 1 ? "day" : "days"), x + 10, y + 78, w - 20);
+        stat(t("Player"), nx.platform.username(), x + 10, y + 9, w - 20);
+        stat(t("Session"), PlayStats.format(s.sessionSeconds()), x + 10, y + 24, w - 20);
+        stat(t("Today"), PlayStats.format(s.todaySeconds()), x + 10, y + 39, w - 20);
+        stat(t("Streak"), s.streak() + " " + t(s.streak() == 1 ? "day" : "days"), x + 10, y + 54, w - 20);
+        stat(t("Connection"), nx.platform.session(), x + 10, y + 69, w - 20);
+        return y + h;
     }
 
-    private void fpsCard(float x, float y, float w, float h) {
+    private float shortcuts(float x, float y, float w) {
+        float h = 82;
         card(x, y, w, h);
-        c.text("FPS", x + 10, y + 10, 8, MUTED);
-        c.text(Integer.toString(nx.platform.fps()), x + 10, y + 22, 20, TEXT);
-        float gx = x + 10, gy = y + 50, gw = w - 20, gh = 38;
-        float lo = Float.MAX_VALUE, hi = 0;
-        for (int i = fpsHistory.length - fpsCount; i < fpsHistory.length; i++) {
-            lo = Math.min(lo, fpsHistory[i]);
-            hi = Math.max(hi, fpsHistory[i]);
-        }
-        // Zoom to the visible range, but keep at least 20 FPS of span so small jitter stays small.
-        float mid = (lo + hi) / 2, span = Math.max(20, (hi - lo) * 1.25f), base = mid - span / 2;
-        for (int i = fpsHistory.length - fpsCount + 1; i < fpsHistory.length; i++) {
-            float x1 = gx + gw * (i - 1) / (fpsHistory.length - 1), x2 = gx + gw * i / (fpsHistory.length - 1);
-            c.line(x1, gy + gh - gh * (fpsHistory[i - 1] - base) / span, x2, gy + gh - gh * (fpsHistory[i] - base) / span, 1.2f, accent);
-        }
-        c.rect(gx, gy + gh + 2, gw, c.px, surf[4]);
+        long hud = nx.modules.hud().stream().filter(e -> e.enabled).count();
+        long online = nx.config.friends.stream().filter(nx.platform::isOnline).count();
+        shortcut(x, y + 8, w, t("Profile") + ": " + nx.config.profile(), t("Manage profiles"), () -> go(Page.SETTINGS));
+        shortcut(x, y + 32, w, nx.config.friends.isEmpty() ? t("No friends added")
+                : t("Friends") + ": " + online + " / " + nx.config.friends.size(), t("View friends"), () -> go(Page.FRIENDS));
+        shortcut(x, y + 56, w, "HUD: " + hud + " " + t("elements enabled"), t("Customize"), openEditor);
+        return y + h;
     }
 
-    private void moduleCountCard(float x, float y, float w, float h) {
-        card(x, y, w, h);
-        c.text(t("Modules"), x + 10, y + 10, 8, MUTED);
-        int total = nx.modules.all().size();
-        long on = nx.modules.enabledCount();
-        float frac = anim("ring", (float) on / total);
-        float cx = x + w - 42, cy = y + h / 2 + 4;
-        for (int i = 0; i < 90; i++) {
-            double a = -Math.PI / 2 + i / 90.0 * Math.PI * 2;
-            c.round(cx + (float) Math.cos(a) * 26 - 2, cy + (float) Math.sin(a) * 26 - 2, 4, 4, 2, i < frac * 90 ? accent : surf[3]);
-        }
-        c.textCentered(Math.round(frac * 100) + "%", cx, cy - 4, 9, TEXT);
-        c.text(Long.toString(on), x + 10, y + 30, 22, TEXT);
-        c.text(t("Active") + " / " + total, x + 10, y + 58, 7.5f, MUTED);
-    }
-
-    private void profileCard(float x, float y, float w, float h) {
-        card(x, y, w, h);
-        c.text(t("Configuration"), x + 10, y + 10, 8, MUTED);
-        c.text(c.fit(nx.config.profile(), 13, w - 20), x + 10, y + 28, 13, TEXT);
-        c.round(x + 10, y + 52, 5, 5, 2.5f, GOOD);
-        c.text(t("Auto-save on"), x + 20, y + 51, 7.5f, MUTED);
-        button(x + 10, y + h - 28, w - 20, t("Manage profiles"), false, () -> go(Page.SETTINGS));
-    }
-
-    private void friendsCard(float x, float y, float w, float h) {
-        card(x, y, w, h);
-        c.text(t("Friends"), x + 10, y + 10, 8, MUTED);
-        List<String> f = nx.config.friends;
-        if (f.isEmpty()) c.text(t("No friends added"), x + 10, y + 36, 7.5f, FAINT);
-        int fit = Math.max(1, (int) ((w - 16) / 26));
-        for (int i = 0; i < Math.min(fit, f.size()); i++) {
-            float ax = x + 10 + i * 26;
-            avatar(f.get(i), ax, y + 28, 20);
-            c.round(ax + 15, y + 43, 7, 7, 3.5f, surf[2] | 0xFF000000);
-            c.round(ax + 16, y + 44, 5, 5, 2.5f, nx.platform.isOnline(f.get(i)) ? GOOD : FAINT);
-        }
-        button(x + 10, y + h - 28, w - 20, t("View friends"), false, () -> go(Page.FRIENDS));
-    }
-
-    private void hudCard(float x, float y, float w, float h) {
-        card(x, y, w, h);
-        float px = x + 10, py = y + 10, pw = w - 20, ph = 50;
-        c.round(px, py, pw, ph, 5, 0xFF07080C);
-        clip(px, py, pw, ph);
-        preview.miniature(c, px, py, pw, ph, accent);
-        unclip();
-        long on = nx.modules.hud().stream().filter(e -> e.enabled).count();
-        c.text(on + " " + t("elements enabled"), x + 10, y + 63, 7, MUTED);
-        button(x + 10, y + h - 26, w - 20, t("Customize"), false, openEditor);
+    private void shortcut(float x, float y, float w, String label, String action, Runnable run) {
+        float bw = Math.min(w * 0.5f, Math.max(58, buttonWidth(action)));
+        c.text(c.fit(label, 7.5f, w - bw - 24), x + 10, y + 5.5f, 7.5f, TEXT);
+        button(x + w - bw - 8, y, bw, action, false, run);
     }
 
     private float activeList(float x, float y, float w) {
         List<Module> on = nx.modules.all().stream().filter(m -> m.enabled).collect(java.util.stream.Collectors.toList());
-        float h = 28 + Math.max(1, on.size()) * 22;
+        float h = Math.max(172, 28 + Math.max(1, on.size()) * 18);
         card(x, y, w, h);
-        c.text(t("Active modules"), x + 10, y + 10, 8.5f, TEXT);
-        float ry = y + 26;
+        c.text(t("Active modules"), x + 10, y + 9, 8.5f, TEXT);
+        float ry = y + 25;
         if (on.isEmpty()) c.text(t("No modules enabled"), x + 10, ry + 4, 7.5f, FAINT);
         for (Module m : on) {
-            c.round(x + 10, ry + 7, 4, 4, 2, accent);
-            c.text(m.name, x + 20, ry + 5, 8, TEXT);
-            c.text(t(titleOf(m.category)), x + w * 0.45f, ry + 5, 7.5f, MUTED);
-            button(x + w - 90, ry + 1, 50, t("Settings"), false, () -> reveal(m));
-            toggle("home:" + m.id, x + w - 32, ry + 4, m.enabled, () -> m.enabled = !m.enabled);
-            ry += 22;
+            if (hover(x + 1, ry, w - 2, 18)) c.rect(x + 1, ry, w - 2, 18, surf[3]);
+            c.text(c.fit(m.name, 8, w * 0.52f), x + 10, ry + 5, 8, TEXT);
+            c.text(c.fit(t(titleOf(m.category)), 7, w * 0.25f), x + w * 0.62f, ry + 5.5f, 7, FAINT);
+            // Clicking the row opens the module's settings; the switch turns it off.
+            hit(x + 1, ry, w - 2, 18, () -> reveal(m));
+            toggle("home:" + m.id, x + w - 28, ry + 3, m.enabled, () -> m.enabled = !m.enabled);
+            ry += 18;
         }
         return y + h;
     }
@@ -633,7 +676,7 @@ public final class NexoraScreen extends Widgets {
         int cols = w >= 380 ? 2 : 1;
         float cw = cols == 2 ? (w - 8) / 2 : w;
         Preferences p = nx.prefs;
-        List<Setting> look = new ArrayList<>(Arrays.asList(p.language, p.accent, p.theme, p.uiScale));
+        List<Setting> look = new ArrayList<>(Arrays.asList(p.language, p.menuColor, p.accent, p.theme, p.uiScale));
         if (nx.platform.supportsBlur()) look.add(p.blur);
         float left = section("Appearance", look, x, y, cw);
         left = section("Sound", Arrays.asList(p.sounds, p.volume), x, left, cw);
@@ -649,19 +692,19 @@ public final class NexoraScreen extends Widgets {
             c.text(m.name, rx + 10, by + 5, 8, MUTED);
             float bw = 60;
             String label = capturing == m.bind ? "..." : Keys.name(m.bind.key);
-            c.round(rx + cw - bw - 10, by + 1, bw, 16, 5, surf[3]);
-            if (capturing == m.bind) c.outline(rx + cw - bw - 10, by + 1, bw, 16, 5, accent);
+            c.round(rx + cw - bw - 10, by + 1, bw, 16, R, surf[3]);
+            if (capturing == m.bind) c.outline(rx + cw - bw - 10, by + 1, bw, 16, R, accent);
             c.textCentered(label, rx + cw - bw / 2 - 10, by + 5, 8, TEXT);
             hit(rx + cw - bw - 10, by + 1, bw, 16, () -> capturing = m.bind);
             by += 22;
         }
-        if (capturing != null) c.text(t("Press a key (Esc clears)"), x, y - 12, 7.5f, accent);
+        
         return Math.max(left, right + h);
     }
 
     private float configSection(float x, float y, float w) {
         List<String> profiles = nx.config.profiles();
-        float h = 118 + profiles.size() * 22;
+        float h = 96 + profiles.size() * 22;
         card(x, y, w, h);
         c.text(t("Configuration"), x + 10, y + 10, 9.5f, TEXT);
         float third = (w - 28) / 3;
@@ -674,7 +717,8 @@ public final class NexoraScreen extends Widgets {
         float ry = y + 50;
         for (String name : profiles) {
             boolean active = name.equals(nx.config.profile());
-            c.round(x + 10, ry, w - 20, 19, 5, active ? Canvas.alpha(accent, 0.18f) : surf[3]);
+            c.round(x + 10, ry, w - 20, 19, R, surf[3]);
+            if (active) c.rect(x + 10, ry, 2, 19, accent);
             c.text(c.fit(name, 8, w - 130), x + 18, ry + 6, 8, TEXT);
             if (active) c.text(t("Active"), x + w - 18 - c.textWidth(t("Active"), 7.5f), ry + 6, 7.5f, accent);
             else {

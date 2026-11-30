@@ -165,7 +165,8 @@ public final class CoreTest {
         int[] editorOpened = {0};
         NexoraScreen ui = new NexoraScreen(u, new HudRenderer(u), () -> editorOpened[0]++);
         for (var p : NexoraScreen.Page.values()) {
-            String label = p.name().equals("HUD") ? "HUD" : p.name().charAt(0) + p.name().substring(1).toLowerCase();
+            String label = p.name().equals("HUD") ? "HUD" : p.name().equals("BITCOIN") ? "Bitcoin Larp"
+                    : p.name().charAt(0) + p.name().substring(1).toLowerCase();
             check("nav " + p, clickText(ui, label) && ui.page() == p);
             Rec r = frame(ui);
             check("clip balanced " + p, r.clips == 0 && r.rects > 0);
@@ -187,10 +188,9 @@ public final class CoreTest {
         ui.keyDown('G');
         check("bind captured", j.bind.key == 'G');
         check("module keybind toggles", u.toggleByKey('G') && j.enabled && u.toggleByKey('G') && !j.enabled && !u.toggleByKey(-1));
-        // The switch sits 48 units from the card's right edge; the card starts 10 left of its title.
-        float cardW = (700 - 138 - 20 - 8) / 2f;
-        click(ui, title.x() - 10 + cardW - 40, title.y() + 8);
-        check("card switch", j.enabled && ui.isExpanded("jump_circles"));
+        // In the 190 wide module list the switch sits 28 from the right edge; names start 10 from the left.
+        click(ui, title.x() - 10 + 190 - 18, title.y() + 3);
+        check("list switch", j.enabled && ui.isExpanded("jump_circles"));
         check("ui click sound", fake.clicks > 0);
 
         var search = frame(ui).find("Search modules and settings");

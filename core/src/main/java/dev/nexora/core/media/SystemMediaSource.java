@@ -26,6 +26,19 @@ public final class SystemMediaSource implements MediaSource {
     private final Os system;
     private final List<String> command;
     private final Consumer<String> log;
+    /** Fetches a cover from an address that has already been checked. */
+    public interface Downloader {
+        byte[] get(String address) throws IOException;
+    }
+    /** Replaced by tests. */
+    public Downloader downloader = new Downloader() {
+        @Override public byte[] get(String address) throws IOException { return CoverDownload.fetch(address); }
+    };
+    // Only the worker thread touches these.
+    private Artwork cover;
+    private String coverOf = "";
+    private int coverTries;
+    private boolean coverProblemLogged;
     private volatile NowPlaying latest = NowPlaying.of(NowPlaying.Status.CONNECTING);
     private volatile long wantedAt;
     private volatile Process process;
@@ -57,7 +70,7 @@ public final class SystemMediaSource implements MediaSource {
         }
         if (system == Os.MAC) return Arrays.asList("/usr/bin/osascript", "-");
         return Arrays.asList("playerctl", "--player=spotify", "metadata", "--format",
-                "{{status}}\t{{position}}\t{{mpris:length}}\t{{title}}\t{{artist}}");
+                "{{status}}\t{{position}}\t{{mpris:length}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}");
     }
 
     @Override public String help() {
@@ -130,11 +143,27 @@ public final class SystemMediaSource implements MediaSource {
         boolean answered = false;
         while ((line = lines.readLine()) != null) {
             if (!wanted()) return;
+            byte[] picture = MediaReader.windowsCover(line);
+            if (picture != null) {
+                // Sent right after the song it belongs to.
+                cover = Artwork.decode(picture);
+                coverOf = latest.trackKey();
+                latest = latest.withArt(cover);
+                continue;
+            }
+            if (line.startsWith("coverproblem\t")) {
+                logCover(line.substring(13));
+                continue;
+            }
             NowPlaying reading = MediaReader.windows(line, java.lang.System.currentTimeMillis());
             if (reading == null) continue;
             if (reading.status == NowPlaying.Status.UNAVAILABLE) break;
             answered = true;
-            latest = reading;
+            if (!reading.trackKey().equals(coverOf)) {
+                cover = null;
+                coverOf = "";
+            }
+            latest = reading.withArt(cover);
         }
         if (wanted()) {
             log.accept("NEXORA's Spotify helper stopped" + (answered ? "" : " before its first answer"));
@@ -164,13 +193,44 @@ public final class SystemMediaSource implements MediaSource {
                     latest = NowPlaying.of(NowPlaying.Status.NOTHING);
                 } else {
                     NowPlaying reading = system == Os.MAC ? MediaReader.mac(line, now) : MediaReader.linux(line, now);
-                    latest = reading != null ? reading : NowPlaying.of(NowPlaying.Status.NOTHING);
+                    publish(reading != null ? reading : NowPlaying.of(NowPlaying.Status.NOTHING));
                 }
             } finally {
                 if (!out.delete()) out.deleteOnExit();
             }
             Thread.sleep(POLL_MS);
         }
+    }
+
+    /** Shows the song at once, then fetches its cover if the address is new. */
+    private void publish(NowPlaying reading) {
+        String address = CoverDownload.allowed(reading.artUrl);
+        if (address == null) {
+            latest = reading;
+            return;
+        }
+        if (!address.equals(coverOf)) {
+            coverOf = address;
+            cover = null;
+            coverTries = 0;
+        }
+        latest = reading.withArt(cover);
+        // A few attempts per cover, so being offline does not mean endless requests.
+        if (cover == null && coverTries < 3) {
+            coverTries++;
+            try {
+                cover = Artwork.decode(downloader.get(address));
+                latest = reading.withArt(cover);
+            } catch (IOException e) {
+                logCover(e.toString());
+            }
+        }
+    }
+
+    private void logCover(String problem) {
+        if (coverProblemLogged) return;
+        coverProblemLogged = true;
+        log.accept("NEXORA could not load an album cover: " + problem);
     }
 
     private static File nowhere() {

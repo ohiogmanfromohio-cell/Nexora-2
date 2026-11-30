@@ -64,6 +64,8 @@ final class FeatureTest {
         swordParticles(fake);
         nowPlaying(fake);
         speed(fake);
+        covers(fake);
+        LarpTest.run(fake);
         world(fake);
         suppression();
         video(fake);
@@ -146,7 +148,7 @@ final class FeatureTest {
             expire(fx, self, 6);
             Sink s = draw(scene, 64);
             solidCheck("kill " + style, s);
-            check("coin shower alone uses coins " + style, s.layers.contains(WorldSink.SOLID) == style.equals("Coin Shower"));
+            check("light styles use no solid coins " + style, !s.layers.contains(WorldSink.SOLID));
             expire(fx, self);
             check("kill ends " + style, draw(scene, 64).vertices.isEmpty());
         }
@@ -286,7 +288,7 @@ final class FeatureTest {
         now[0] = new NowPlaying(NowPlaying.Status.PLAYING, "Real Song", "Real Artist", 30, 200, System.currentTimeMillis());
         words.clear();
         hud.render(canvas, 480, 270, 0.016f, 5016);
-        check("shows the track", words.containsAll(List.of("Real Song", "Real Artist", "3:20")) && music.lastH == 44);
+        check("shows the track", words.containsAll(List.of("Real Song", "Real Artist", "3:20")) && music.lastH == 46);
         ((Setting.Toggle) music.setting("hide")).value = true;
         now[0] = NowPlaying.of(NowPlaying.Status.NOTHING);
         words.clear();
@@ -336,6 +338,92 @@ final class FeatureTest {
         n.modules.get("fps_boost").enabled = false;
         settle(video);
         check("caps come back", game.values.equals(own) && n.videoChanges == 0);
+    }
+
+    private static byte[] picture(int w, int h, String format) throws Exception {
+        var image = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        g.setColor(java.awt.Color.RED); g.fillRect(0, 0, w / 2, h);
+        g.setColor(java.awt.Color.BLUE); g.fillRect(w / 2, 0, w - w / 2, h);
+        g.dispose();
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, format, out);
+        return out.toByteArray();
+    }
+
+    private static void covers(CoreTest.Fake fake) throws Exception {
+        byte[] png = picture(300, 300, "png");
+        Artwork art = Artwork.decode(png);
+        check("png cover", art != null && art.pixels(64).length == 4096);
+        int[] small = art.pixels(10);
+        check("cover colours kept", small[0] == 0xFFFF0000 && small[9] == 0xFF0000FF);
+        Artwork wide = Artwork.decode(picture(600, 300, "jpg"));
+        check("jpeg cover cropped to a square", wide != null && (wide.pixels(10)[0] >> 16 & 255) > 200
+                && (wide.pixels(10)[9] & 255) > 200);
+        check("bad covers rejected", Artwork.decode(new byte[]{1, 2, 3}) == null && Artwork.decode(null) == null
+                && Artwork.decode(new byte[Artwork.MAX_BYTES + 1]) == null && Artwork.decode(picture(5000, 2, "png")) == null);
+
+        check("spotify covers allowed", "https://i.scdn.co/image/ab67".equals(CoverDownload.allowed("https://i.scdn.co/image/ab67"))
+                && "https://i.scdn.co/image/ab67".equals(CoverDownload.allowed("https://open.spotify.com/image/ab67")));
+        for (String bad : new String[]{"http://i.scdn.co/image/a", "https://evil.example/image/a", "file:///etc/passwd",
+                "https://i.scdn.co.evil.example/a", "https://user@i.scdn.co/a", "https://i.scdn.co:8080/a", "not a url", ""})
+            check("cover address refused " + bad, CoverDownload.allowed(bad) == null);
+
+        NowPlaying mac = MediaReader.mac("playing\t1\t185000\tSong\tArtist\thttps://i.scdn.co/image/x", 0);
+        check("mac cover address", mac.artist.equals("Artist") && mac.artUrl.equals("https://i.scdn.co/image/x"));
+        String cover = "cover\t" + Base64.getEncoder().encodeToString(png);
+        check("windows cover line", Arrays.equals(MediaReader.windowsCover(cover), png)
+                && MediaReader.windowsCover("none") == null && MediaReader.windowsCover("cover\t!!") == null);
+        check("windows script sends covers", MediaScripts.WINDOWS.contains("'cover' + [char]9")
+                && MediaScripts.WINDOWS.contains("-replace '\\s+', ' '"));
+
+        if (!System.getProperty("os.name").startsWith("Windows")) {
+            // A stand-in Windows helper: a song, its cover, then a different song without one.
+            Path dir = Files.createTempDirectory("nexora-cover");
+            Path answers = dir.resolve("answers");
+            String first = "Playing\t1\t100\t" + base64("One") + "\t" + base64("A");
+            String second = "Playing\t1\t100\t" + base64("Two") + "\t" + base64("A");
+            Files.write(answers, (first + "\n" + cover + "\n" + first + "\n").getBytes());
+            Path later = dir.resolve("later");
+            Files.write(later, (second + "\n").getBytes());
+            SystemMediaSource source = new SystemMediaSource(SystemMediaSource.Os.WINDOWS, List.of("sh", "-c",
+                    "cat >/dev/null; cat '" + answers + "'; sleep 1; cat '" + later + "'; sleep 3"), s -> { });
+            check("cover stays with its song", waitUntil(source, r -> r.title.equals("One") && r.art != null));
+            check("next song drops the old cover", waitUntil(source, r -> r.title.equals("Two") && r.art == null));
+
+            int[] downloads = {0};
+            SystemMediaSource linux = new SystemMediaSource(SystemMediaSource.Os.LINUX, List.of("sh", "-c",
+                    "printf 'Playing\\t1\\t9000000\\tOne\\tTwo\\thttps://i.scdn.co/image/x\\n'"), s -> { });
+            linux.downloader = address -> { downloads[0]++; return png; };
+            check("linux cover downloaded", waitUntil(linux, r -> r.art != null));
+            for (int i = 0; i < 130; i++) { linux.current(); Thread.sleep(10); }
+            check("each cover downloaded once", downloads[0] == 1);
+        }
+
+        Nexora n = new Nexora(fake, Files.createTempDirectory("nexora-art"), s -> { });
+        NowPlaying song = new NowPlaying(NowPlaying.Status.PLAYING, "Song", "Artist", 1, 100, 0).withArt(art);
+        n.media = new MediaSource() {
+            public NowPlaying current() { return song; }
+            public String help() { return ""; }
+        };
+        for (var e : n.modules.hud()) e.enabled = e.id.equals("spotify");
+        HudRenderer hud = new HudRenderer(n);
+        CoreTest.Rec with = new CoreTest.Rec(), without = new CoreTest.Rec();
+        with.px = without.px = 0.5f;
+        hud.render(with, 480, 270, 0.016f, 0);
+        ((Setting.Toggle) n.modules.get("spotify").setting("cover")).value = false;
+        hud.render(without, 480, 270, 0.016f, 0);
+        check("cover drawn and can be turned off", with.rects != without.rects);
+        // A two-colour picture merges into a few rectangles per row.
+        check("flat areas are merged", with.rects < 1000);
+    }
+
+    private static boolean waitUntil(SystemMediaSource source, java.util.function.Predicate<NowPlaying> wanted) throws Exception {
+        for (int i = 0; i < 400; i++) {
+            if (wanted.test(source.current())) return true;
+            Thread.sleep(10);
+        }
+        return false;
     }
 
     private static void max(Nexora w, WorldEffects fx, WorldEffects.Self self, WorldScene scene) {

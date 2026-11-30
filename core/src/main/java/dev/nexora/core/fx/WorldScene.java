@@ -35,7 +35,8 @@ public final class WorldScene {
         for (String id : ALWAYS) if (nx.modules.get(id).enabled) return true;
         return effects.busy();
     }
-    private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins"};
+    private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins",
+            "coin_crown", "coin_rain", "candles"};
 
     /** Quads emitted by the last render call. */
     public int quads() { return q.count; }
@@ -62,6 +63,7 @@ public final class WorldScene {
         if (circles.enabled) circles();
         if (drift.enabled) drift();
         body.render(v, time);
+        coins.chart(v, time);
         if (anyCoins) coins.light(v, time);
         out.end();
         weather.render(v, out);

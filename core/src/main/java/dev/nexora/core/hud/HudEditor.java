@@ -69,9 +69,8 @@ public final class HudEditor extends Widgets {
 
     private void panel(float sw, float sh) {
         float w = 150, h = Math.min(sh - 20, 330), x = panelLeft ? 10 : sw - w - 10, y = (sh - h) / 2;
-        c.shadow(x, y, w, h, 9, 0, 1.4f);
-        c.round(x, y, w, h, 9, surf[0]);
-        c.outline(x, y, w, h, 9, surf[4]);
+        c.round(x, y, w, h, R, surf[0] | 0xFF000000);
+        c.outline(x, y, w, h, R, surf[4]);
         block(x, y, w, h);
         button(x + 8, y + 8, w - 40, t("Done"), true, done);
         button(x + w - 28, y + 8, 20, panelLeft ? "›" : "‹", false, () -> panelLeft = !panelLeft);
@@ -80,7 +79,7 @@ public final class HudEditor extends Widgets {
         c.text(t("Elements"), x + 10, cy, 8.5f, TEXT);
         cy += 14;
         for (HudElement e : hud.elements()) {
-            if (e == selected) c.round(x + 6, cy - 1, w - 12, 17, 5, Canvas.alpha(accent, 0.18f));
+            if (e == selected) c.round(x + 6, cy - 1, w - 12, 17, R, surf[3]);
             c.text(e.name, x + 12, cy + 4, 8, e == selected ? TEXT : MUTED);
             hit(x + 6, cy - 1, w - 40, 17, () -> { selected = e; });
             toggle("ed:" + e.id, x + w - 32, cy + 2, e.enabled, () -> { e.enabled = !e.enabled; selected = e; });

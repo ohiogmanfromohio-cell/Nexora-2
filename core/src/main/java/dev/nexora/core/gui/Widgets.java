@@ -37,14 +37,18 @@ public abstract class Widgets {
 
     protected int accent;
     protected int[] surf;
-    protected static final int TEXT = 0xFFEEF0F7, MUTED = 0xFF8D93A8, FAINT = 0xFF5C6275, GOOD = 0xFF3DD68C;
+    protected static final int TEXT = 0xFFE9E7E2, MUTED = 0xFF96979D, FAINT = 0xFF63646B, GOOD = 0xFF5FC98A;
+    /** Text drawn on top of the menu colour. */
+    protected static final int INK = 0xFF121315;
+    /** The menu is flat and nearly square-cornered. */
+    protected static final float R = 2;
 
     protected Widgets(Nexora nx) { this.nx = nx; }
 
     protected void begin(Canvas canvas, float mouseX, float mouseY, float delta) {
         c = canvas; mx = mouseX; my = mouseY; dt = Math.max(0, Math.min(0.1f, delta));
         regions.clear(); clips.clear();
-        accent = nx.prefs.accentColor();
+        accent = nx.prefs.menuAccent();
         surf = nx.prefs.surfaces();
     }
 
@@ -136,14 +140,16 @@ public abstract class Widgets {
     // ---------------------------------------------------------------- widgets
 
     protected void card(float x, float y, float w, float h) {
-        c.round(x, y, w, h, 8, surf[2]);
-        c.outline(x, y, w, h, 8, surf[4]);
+        c.round(x, y, w, h, R, surf[2]);
+        c.outline(x, y, w, h, R, surf[4]);
     }
 
+    /** A square on/off switch. */
     protected void toggle(String id, float x, float y, boolean on, Runnable flip) {
         float t = anim("sw:" + id, on ? 1 : 0);
-        c.round(x, y, 22, 12, 6, Canvas.mix(surf[3] | 0xFF000000, accent, t));
-        c.round(x + 2 + 10 * t, y + 2, 8, 8, 4, Canvas.mix(0xFFB8BDCD, 0xFFFFFFFF, t));
+        c.round(x + 1, y + 1, 20, 10, R, Canvas.mix(surf[1] | 0xFF000000, accent, t));
+        c.outline(x + 1, y + 1, 20, 10, R, Canvas.mix(0xFF4A4B52, accent, t));
+        c.rect(x + 3 + 9 * t, y + 3, 7, 6, Canvas.mix(MUTED, INK, t));
         hit(x - 3, y - 4, 28, 20, () -> { flip.run(); nx.changed(); });
     }
 
@@ -151,16 +157,16 @@ public abstract class Widgets {
 
     protected void button(float x, float y, float w, String label, boolean primary, Runnable r) {
         boolean h = hover(x, y, w, 18);
-        int bg = primary ? Canvas.mix(accent, 0xFFFFFFFF, h ? 0.12f : 0) : Canvas.mix(surf[3], accent, h ? 0.22f : 0);
-        c.round(x, y, w, 18, 5, bg);
-        c.textCentered(c.fit(label, 8, w - 6), x + w / 2, y + 5, 8, primary ? 0xFF0B0C12 : TEXT);
+        c.round(x, y, w, 18, R, primary ? Canvas.mix(accent, 0xFFFFFFFF, h ? 0.15f : 0) : surf[3]);
+        if (h && !primary) c.outline(x, y, w, 18, R, Canvas.alpha(accent, 0.6f));
+        c.textCentered(c.fit(label, 8, w - 6), x + w / 2, y + 5, 8, primary ? INK : TEXT);
         hit(x, y, w, 18, r);
     }
 
     protected void textField(String id, float x, float y, float w, String placeholder, float indent) {
         boolean on = id.equals(focus);
-        c.round(x, y, w, 20, 6, surf[3]);
-        c.outline(x, y, w, 20, 6, on ? accent : surf[4]);
+        c.round(x, y, w, 20, R, surf[1] | 0xFF000000);
+        c.outline(x, y, w, 20, R, on ? accent : surf[4]);
         String v = field(id).toString();
         boolean caret = on && (System.currentTimeMillis() / 500) % 2 == 0;
         if (v.isEmpty() && !on) c.text(c.fit(placeholder, 8, w - indent - 8), x + indent, y + 6, 8, FAINT);
@@ -170,9 +176,9 @@ public abstract class Widgets {
 
     protected void slider(String id, float x, float y, float w, double fraction, int fill, Consumer<Float> set) {
         float f = (float) fraction;
-        c.round(x, y + 3, w, 3, 1.5f, surf[3]);
-        c.round(x, y + 3, Math.max(3, w * f), 3, 1.5f, fill);
-        c.round(x + (w - 7) * f, y + 1, 7, 7, 3.5f, 0xFFF4F5FA);
+        c.rect(x, y + 3.5f, w, 2, surf[3]);
+        c.rect(x, y + 3.5f, w * f, 2, fill);
+        c.rect(x + (w - 3) * f, y + 0.5f, 3, 8, TEXT);
         dragArea(x - 3, y - 3, w + 6, 15, id, (px, py, btn) -> {
             if (btn <= 0) { set.accept(Math.max(0, Math.min(1, (px - x) / w))); nx.changed(); }
         });
@@ -206,9 +212,8 @@ public abstract class Widgets {
                 float bw = c.textWidth(o, 8) + 12;
                 if (cx + bw > x + w && cx > x) { cx = x; cy += 18; }
                 boolean sel = ch.is(o);
-                c.round(cx, cy, bw, 15, 5, sel ? Canvas.alpha(accent, 0.28f) : surf[3]);
-                if (sel) c.outline(cx, cy, bw, 15, 5, accent);
-                c.text(o, cx + 6, cy + 4, 8, sel ? TEXT : MUTED);
+                c.round(cx, cy, bw, 15, R, sel ? accent : surf[3]);
+                c.text(o, cx + 6, cy + 4, 8, sel ? INK : hover(cx, cy, bw, 15) ? TEXT : MUTED);
                 hit(cx, cy, bw, 15, () -> { ch.value = o; nx.changed(); });
                 cx += bw + 4;
             }
@@ -216,10 +221,11 @@ public abstract class Widgets {
         }
         if (s instanceof Setting.Tint) {
             Setting.Tint tn = (Setting.Tint) s;
+            int theme = nx.prefs.accentColor();
             c.text(label, x, y + 4, 8, MUTED);
             boolean open = id.equals(openPicker);
-            c.round(x + w - 22, y + 2, 22, 12, 4, tn.resolve(accent));
-            c.outline(x + w - 22, y + 2, 22, 12, 4, 0x55FFFFFF);
+            c.round(x + w - 22, y + 2, 22, 12, R, tn.resolve(theme));
+            c.outline(x + w - 22, y + 2, 22, 12, R, 0x55FFFFFF);
             if (tn.followTheme) {
                 String th = t("Theme color");
                 c.text(th, x + w - 28 - c.textWidth(th, 7), y + 5, 7, FAINT);
@@ -227,27 +233,27 @@ public abstract class Widgets {
             hit(x, y, w, 16, () -> openPicker = open ? null : id);
             if (!open) return 18;
             float sx = x, sy = y + 20;
-            c.round(sx, sy, 28, 12, 4, accent);
-            c.textCentered("Auto", sx + 14, sy + 3, 6.5f, 0xFF0B0C12);
-            if (tn.followTheme) c.outline(sx - 1, sy - 1, 30, 14, 5, TEXT);
+            c.round(sx, sy, 28, 12, R, theme);
+            c.textCentered("Auto", sx + 14, sy + 3, 6.5f, INK);
+            if (tn.followTheme) c.outline(sx - 1, sy - 1, 30, 14, R, TEXT);
             hit(sx, sy, 28, 12, () -> { tn.followTheme = true; nx.changed(); });
             sx += 32;
             int[] swatches = {0xFFFFFF, 0x8B7CFF, 0x4D8DFF, 0x27C8E8, 0x3DD68C, 0xF2C94C, 0xFF9447, 0xFF5D6C, 0xFF6FB5};
             float sw = Math.min(12, (x + w - sx) / swatches.length - 2);
             for (int rgb : swatches) {
-                c.round(sx, sy, sw, 12, 4, 0xFF000000 | rgb);
-                if (!tn.followTheme && tn.rgb == rgb) c.outline(sx - 1, sy - 1, sw + 2, 14, 5, TEXT);
+                c.round(sx, sy, sw, 12, R, 0xFF000000 | rgb);
+                if (!tn.followTheme && tn.rgb == rgb) c.outline(sx - 1, sy - 1, sw + 2, 14, R, TEXT);
                 hit(sx, sy, sw, 12, () -> { tn.followTheme = false; tn.rgb = rgb; nx.changed(); });
                 sx += sw + 2;
             }
-            float[] hsb = rgbToHsb(tn.resolve(accent));
+            float[] hsb = rgbToHsb(tn.resolve(theme));
             String[] names = {"Hue", "Saturation", "Brightness"};
             for (int i = 0; i < 3; i++) {
                 int idx = i;
                 float ry = y + 38 + i * 13;
                 c.text(names[i], x, ry + 1, 7, FAINT);
-                slider(id + ".hsb" + i, x + 46, ry, w - 46, hsb[i], tn.resolve(accent), f -> {
-                    float[] cur = rgbToHsb(tn.resolve(accent));
+                slider(id + ".hsb" + i, x + 46, ry, w - 46, hsb[i], tn.resolve(theme), f -> {
+                    float[] cur = rgbToHsb(tn.resolve(theme));
                     cur[idx] = f;
                     // Keep a little saturation and brightness so the hue is not lost on the next frame.
                     tn.rgb = hsbToRgb(Math.min(cur[0], 0.999f), Math.max(cur[1], 0.02f), Math.max(cur[2], 0.05f));
@@ -259,8 +265,8 @@ public abstract class Widgets {
         Setting.Bind b = (Setting.Bind) s;
         c.text(c.fit(label, 8, w - 62), x, y + 5, 8, MUTED);
         float bw = Math.max(44, c.textWidth(bindLabel(b), 8) + 12);
-        c.round(x + w - bw, y + 1, bw, 15, 5, surf[3]);
-        if (capturing == b) c.outline(x + w - bw, y + 1, bw, 15, 5, accent);
+        c.round(x + w - bw, y + 1, bw, 15, R, surf[3]);
+        if (capturing == b) c.outline(x + w - bw, y + 1, bw, 15, R, accent);
         c.textCentered(bindLabel(b), x + w - bw / 2, y + 5, 8, TEXT);
         hit(x + w - bw, y + 1, bw, 15, () -> capturing = b);
         return 19;

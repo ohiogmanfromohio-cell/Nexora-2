@@ -21,7 +21,9 @@ public final class ScreenEffects {
     private int tint(Module m) { return m.color("color", nx.prefs.accentColor()); }
 
     public void render(Canvas c, float sw, float sh, long now) {
+        nx.larp.advance(now);
         if (nx.effectsPaused()) return;
+        if (nx.modules.get("pay_day").enabled) PayDayArt.draw(c, nx, sw, sh, now);
         if (bloom.enabled && bloom.on("edge")) {
             int col = tint(bloom) & 0xFFFFFF;
             float k = (float) bloom.num("intensity") * nx.glowScale(now);

@@ -9,6 +9,8 @@ import dev.nexora.core.Setting;
 public final class HudElement extends Module {
     public final Setting.Slider scale, opacity;
     public final Setting.Toggle background;
+    public final Setting.Choice style;
+    public final Setting.Tint text;
     public final Setting.Tint tint;
     public float fx, fy;
     private final float defX, defY;
@@ -27,10 +29,13 @@ public final class HudElement extends Module {
                       Setting.Tint colour) {
         super(id, name, description, category, enabled);
         fx = defX = x; fy = defY = y;
+        style = add(new Setting.Choice("panel", "Panel style", "Card", "Card", "Pill", "Outline", "Accent bar", "Gradient"));
         scale = add(new Setting.Slider("scale", "Scale", 1, 0.5, 2.5, 0.05));
         opacity = add(new Setting.Slider("opacity", "Opacity", 0.9, 0.15, 1, 0.05));
         background = add(new Setting.Toggle("background", "Background", true));
         tint = add(colour);
+        text = add(new Setting.Tint("text_color", "Text color", 0xF0F2F8));
+        style.visibleWhen(() -> background.value);
     }
 
     public void setPosition(float x, float y) { fx = clamp(x); fy = clamp(y); }

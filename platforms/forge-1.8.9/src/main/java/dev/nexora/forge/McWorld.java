@@ -40,6 +40,9 @@ final class McWorld extends WorldView implements WorldSink {
         offsetY = y - lerp(camera.lastTickPosY, camera.posY, partialTicks);
         offsetZ = z - lerp(camera.lastTickPosZ, camera.posZ, partialTicks);
         onGround = p.onGround;
+        yaw = p.prevRotationYaw + (p.rotationYaw - p.prevRotationYaw) * partialTicks;
+        pitch = p.prevRotationPitch + (p.rotationPitch - p.prevRotationPitch) * partialTicks;
+        bodyYaw = p.prevRenderYawOffset + (p.renderYawOffset - p.prevRenderYawOffset) * partialTicks;
         bodyVisible = !p.isSpectator() && !p.isInvisible();
         locateCamera();
         timeOfDay = mc.theWorld.getWorldTime();

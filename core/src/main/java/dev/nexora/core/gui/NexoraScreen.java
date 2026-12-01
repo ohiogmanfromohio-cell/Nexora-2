@@ -382,6 +382,8 @@ public final class NexoraScreen extends Widgets {
 
     /** FPS Boost reports what it has actually changed, so it is clear whether it did anything. */
     private String describe(Module m) {
+        if (m.id.equals("fog") && m.enabled && nx.platform.inWorld() && !nx.fogHooked)
+            return t("Not working: the game's fog hook did not connect");
         if (!m.id.equals("fps_boost") || !m.enabled) return m.description;
         return nx.videoChanges == 0 ? t("Nothing to lower: already at these values")
                 : t("Video settings changed") + ": " + nx.videoChanges;

@@ -15,6 +15,10 @@ public final class Nexora {
     public final dev.nexora.core.larp.Larp larp;
     /** How many video settings currently differ from the player's own, for FPS Boost's status line. */
     public int videoChanges;
+    /** Set once the game has run NEXORA's fog hook, so the menu can say if Custom Fog cannot work. */
+    public boolean fogHooked;
+    /** Custom Fog's rules, applied by each version's fog hook. */
+    public final dev.nexora.core.fx.FogControl fog;
     /** Replaced by tests. Nothing runs until the Spotify HUD asks it for a reading. */
     public dev.nexora.core.media.MediaSource media;
 
@@ -23,6 +27,7 @@ public final class Nexora {
         config = new ConfigManager(configDir, modules, prefs, log);
         lang = new Lang(prefs);
         larp = new dev.nexora.core.larp.Larp(this);
+        fog = new dev.nexora.core.fx.FogControl(this);
         media = new dev.nexora.core.media.SystemMediaSource(log);
         config.loadAll();
         // Settings that only make sense on some game versions are hidden elsewhere.

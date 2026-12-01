@@ -100,6 +100,8 @@ public abstract class Setting {
     /** RGB colour that either follows the theme accent or uses a custom value. */
     public static final class Tint extends Setting {
         public boolean followTheme = true;
+        /** Slowly cycles through every hue; takes priority over the other two. */
+        public boolean rainbow;
         public int rgb = 0xFFFFFF;
         private final boolean defFollow;
         private final int defRgb;
@@ -110,16 +112,35 @@ public abstract class Setting {
             defFollow = false; defRgb = rgb;
             reset();
         }
-        public int resolve(int accent) { return followTheme ? accent : (0xFF000000 | rgb); }
-        public JsonElement save() { return new JsonPrimitive(followTheme ? "theme" : String.format("#%06X", rgb)); }
+        public int resolve(int accent) {
+            if (rainbow) return rainbowAt(System.currentTimeMillis());
+            return followTheme ? accent : (0xFF000000 | rgb);
+        }
+        /** One full trip round the colour wheel every twelve seconds. */
+        public static int rainbowAt(long millis) {
+            float hue = (millis % 12_000) / 12_000f * 6;
+            float x = 1 - Math.abs(hue % 2 - 1);
+            float r = hue < 1 || hue >= 5 ? 1 : hue < 2 || hue >= 4 ? x : 0;
+            float g = hue >= 1 && hue < 3 ? 1 : hue < 1 ? x : hue < 4 ? x : 0;
+            float b = hue >= 3 && hue < 5 ? 1 : hue >= 2 && hue < 3 ? x : hue >= 5 ? x : 0;
+            // Softened a little so it is not harsh to look at.
+            return 0xFF000000 | channel(r) << 16 | channel(g) << 8 | channel(b);
+        }
+        private static int channel(float v) { return Math.round(70 + 185 * v); }
+        /** Picks one fixed colour. */
+        public void use(int value) { rgb = value; followTheme = false; rainbow = false; }
+        public JsonElement save() {
+            return new JsonPrimitive(rainbow ? "rainbow" : followTheme ? "theme" : String.format("#%06X", rgb));
+        }
         public void load(JsonElement e) {
             JsonPrimitive p = primitive(e);
             if (p == null) return;
             String s = p.getAsString();
-            if (s.equals("theme")) followTheme = true;
-            else if (s.matches("#[0-9a-fA-F]{6}")) { followTheme = false; rgb = Integer.parseInt(s.substring(1), 16); }
+            if (s.equals("rainbow")) rainbow = true;
+            else if (s.equals("theme")) { followTheme = true; rainbow = false; }
+            else if (s.matches("#[0-9a-fA-F]{6}")) use(Integer.parseInt(s.substring(1), 16));
         }
-        public void reset() { followTheme = defFollow; rgb = defRgb; }
+        public void reset() { followTheme = defFollow; rgb = defRgb; rainbow = false; }
     }
 
     /** GLFW key code; -1 means unbound. */

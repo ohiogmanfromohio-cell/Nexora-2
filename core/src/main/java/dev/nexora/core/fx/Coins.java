@@ -24,7 +24,7 @@ final class Coins {
     private static final int[] SILVER = {0x8EA6C2, 0xDCE7F3, 0x5F7590, 0xFFFFFF};
 
     /** Strokes {x1, y1, x2, y2} of the Bitcoin sign, in a box about one unit tall. */
-    private static final double[][] BITCOIN = {
+    static final double[][] BITCOIN = {
         {-0.19, -0.42, -0.19, 0.42}, {-0.32, 0.42, 0.08, 0.42}, {-0.19, 0.01, 0.1, 0.01}, {-0.32, -0.42, 0.12, -0.42},
         {0.08, 0.42, 0.23, 0.31}, {0.23, 0.31, 0.23, 0.13}, {0.23, 0.13, 0.08, 0.01},
         {0.1, 0.01, 0.28, -0.12}, {0.28, -0.12, 0.28, -0.31}, {0.28, -0.31, 0.12, -0.42},

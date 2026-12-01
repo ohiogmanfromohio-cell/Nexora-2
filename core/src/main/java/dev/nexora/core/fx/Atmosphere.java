@@ -1,0 +1,267 @@
+package dev.nexora.core.fx;
+
+import static dev.nexora.core.fx.Quads.argb;
+import static dev.nexora.core.fx.Quads.clamp;
+import static dev.nexora.core.fx.Quads.mix;
+import static dev.nexora.core.fx.Quads.noise;
+
+import dev.nexora.core.Module;
+import dev.nexora.core.Nexora;
+
+/** Mist, fireflies, falling petals, and the extra stars and meteors in the sky. */
+final class Atmosphere {
+    private static final double TAU = Math.PI * 2;
+    private final Nexora nx;
+    private final Quads q;
+    final Module mist, stars, meteors, fireflies, petals;
+    private WorldView view;
+    private double time, ground;
+
+    Atmosphere(Nexora nx, Quads q) {
+        this.nx = nx; this.q = q;
+        mist = nx.modules.get("mist"); stars = nx.modules.get("starfield"); meteors = nx.modules.get("shooting_stars");
+        fireflies = nx.modules.get("fireflies"); petals = nx.modules.get("petals");
+    }
+
+    private int rgb(Module m, String setting) { return m.color(setting, nx.prefs.accentColor()) & 0xFFFFFF; }
+
+    private static double hash(int i, int salt) { return BodyEffects.hash(i, salt); }
+
+    private static double wrap(double v, double span) { return v - Math.floor(v / span + 0.5) * span; }
+
+    private static double smooth(double v) {
+        double t = clamp(v);
+        return t * t * (3 - 2 * t);
+    }
+
+    /** How dark the sky is: 1 at night, 0.15 in full daylight. */
+    private double night() {
+        double day = SkyMath.dayFactor(SkyMath.celestialAngle(view.timeOfDay, view.partial));
+        return 1 - 0.85 * clamp((day - 0.2) / 0.8);
+    }
+
+    // ---------------------------------------------------------------- the sky
+
+    /** Things far away, drawn before anything closer. */
+    void sky(WorldView v, double seconds) {
+        view = v; time = seconds;
+        if (stars.enabled) stars();
+        if (meteors.enabled) meteors();
+    }
+
+    private void stars() {
+        double radius = WorldScene.skyRadius(view) * 1.05;
+        double fade = stars.on("night") ? clamp((night() - 0.3) / 0.7) : 1;
+        if (fade <= 0) return;
+        int count = (int) stars.num("amount"), color = rgb(stars, "color");
+        double bigness = stars.num("size"), flicker = stars.num("twinkle") * 0.5;
+        boolean mixed = stars.on("mixed");
+        double turn = time * 0.002, cos = Math.cos(turn), sin = Math.sin(turn);
+        for (int i = 0; i < count; i++) {
+            double up = 0.06 + 0.94 * hash(i, 81), flat = Math.sqrt(1 - up * up), a = hash(i, 82) * TAU;
+            double ux = Math.cos(a) * flat, uz = Math.sin(a) * flat;
+            double x = (ux * cos - uz * sin) * radius, y = up * radius, z = (ux * sin + uz * cos) * radius;
+            double twinkle = 1 - flicker + flicker * Math.sin(time * (1 + 2.5 * hash(i, 83)) + i);
+            double size = radius * bigness * (0.0018 + 0.0032 * hash(i, 84) * hash(i, 85));
+            int shade = i % 7 == 0 ? mix(color, 0x9DBBFF, 0.7) : color;
+            if (mixed) shade = STAR_TONES[(int) (hash(i, 86) * STAR_TONES.length)];
+            q.sparkle(x, y, z, size, argb(shade, fade * twinkle));
+        }
+    }
+
+    private static final int[] STAR_TONES = {0xFFFFFF, 0xFFFFFF, 0x9DBBFF, 0xC7B3FF, 0xFFE6B0, 0xFFB9A8, 0xA8FFF0};
+
+    private void meteors() {
+        double radius = WorldScene.skyRadius(view);
+        double visible = night();
+        int color = rgb(meteors, "color");
+        double gap = 6 / meteors.num("frequency"), thick = meteors.num("size"), drawn = 0.22 * meteors.num("length");
+        // Three staggered lanes, each starting one meteor per period.
+        for (int lane = 0; lane < 3; lane++) {
+            double shifted = time / (gap * 3) + lane / 3.0;
+            int number = (int) Math.floor(shifted);
+            double age = (shifted - number) * gap * 3;
+            int seed = number * 3 + lane;
+            double length = 0.8 + 0.6 * hash(seed, 91);
+            if (age > length) continue;
+            double t = age / length;
+            double azimuth = hash(seed, 92) * TAU, elevation = Math.toRadians(32 + 40 * hash(seed, 93));
+            double sideways = (hash(seed, 94) < 0.5 ? -1 : 1) * (0.35 + 0.35 * hash(seed, 95));
+            double falling = -(0.18 + 0.22 * hash(seed, 96));
+            double alpha = visible * Math.sin(Math.PI * t);
+            double[] head = meteorAt(azimuth + sideways * t, elevation + falling * t, radius);
+            double back = Math.max(0, t - drawn);
+            double[] tail = meteorAt(azimuth + sideways * back, elevation + falling * back, radius);
+            q.streak(tail[0], tail[1], tail[2], head[0], head[1], head[2], radius * 0.0016 * thick, color, 0, alpha);
+            q.glow(head[0], head[1], head[2], radius * 0.008 * thick, argb(mix(color, 0xFFFFFF, 0.5), alpha));
+        }
+    }
+
+    private static double[] meteorAt(double azimuth, double elevation, double radius) {
+        double flat = Math.cos(elevation) * radius;
+        return new double[]{Math.cos(azimuth) * flat, Math.sin(elevation) * radius, Math.sin(azimuth) * flat};
+    }
+
+    // ---------------------------------------------------------------- mist
+
+    private static final double CELL = 1.4;
+    private double[] sheetY = new double[0], sheetA = new double[0];
+
+    /**
+     * Mist made of patchy sheets near the ground, shaped by drifting noise, plus soft ragged puffs so it
+     * also has body when seen from eye level. Everything is anchored in the world, so you walk through it.
+     */
+    void mist(WorldView v, double seconds, double groundHeight) {
+        view = v; time = seconds; ground = groundHeight;
+        double strength = mist.num("intensity"), height = mist.num("blocks"), reach = mist.num("radius");
+        double drift = time * mist.num("speed");
+        int color = mix(0, rgb(mist, "haze_color"), 0.3 + 0.7 * view.ambient);
+        sheets(strength, height, reach, drift, color);
+        puffs(strength, height, reach, drift, color);
+    }
+
+    /** How thick the mist is above a point in the world: 0 in the gaps, 1 in the middle of a bank. */
+    static double density(double wx, double wz, double drift, int layer) {
+        double bank = noise(wx * 0.085 + drift * 0.07 + layer * 13.1, wz * 0.085 + drift * 0.025 + layer * 5.7);
+        double curl = noise(wx * 0.27 - drift * 0.11 + layer * 3.3, wz * 0.27 + drift * 0.09 - layer * 9.2);
+        return smooth((bank * 0.68 + curl * 0.32 - 0.34) / 0.36);
+    }
+
+    private void sheets(double strength, double height, double reach, double drift, int color) {
+        int layers = 4;
+        int half = (int) Math.ceil(reach / CELL), side = half * 2 + 1;
+        if (sheetY.length < side * side) { sheetY = new double[side * side]; sheetA = new double[side * side]; }
+        // Grid points stay on whole cells of the world, so the pattern does not swim as you move.
+        double startX = (Math.floor(view.x / CELL) - half) * CELL, startZ = (Math.floor(view.z / CELL) - half) * CELL;
+        // Lowest first, so each sheet blends over the one under it.
+        for (int layer = 0; layer < layers; layer++) {
+            // The flat sheets stay low; the puffs give the mist its height.
+            double rise = Math.min(height, 3) * 0.3 * layer / (layers - 1);
+            double floor = ground - view.y + 0.14 + 0.03 * layer, level = floor + rise + 0.08;
+            double weight = strength * (0.46 - 0.07 * layer);
+            for (int i = 0; i < side; i++) {
+                for (int j = 0; j < side; j++) {
+                    double wx = startX + i * CELL, wz = startZ + j * CELL;
+                    double x = wx - view.x, z = wz - view.z;
+                    double dense = density(wx, wz, drift, layer);
+                    // Gentle swells that never dip into the ground.
+                    double y = Math.max(floor, level + (noise(wx * 0.14 + layer * 31, wz * 0.14 - drift * 0.13) - 0.5)
+                            * (0.18 + 0.22 * layer));
+                    double edge = 1 - smooth((Math.sqrt(x * x + z * z) - reach * 0.6) / (reach * 0.4));
+                    sheetY[i * side + j] = y;
+                    // A sheet seen edge-on would show up as a hard line, so it fades as the view flattens.
+                    double across = Math.hypot(x - q.camX, z - q.camZ);
+                    double steep = smooth(Math.abs(y - q.camY) / Math.max(0.5, across) / 0.16);
+                    sheetA[i * side + j] = weight * dense * edge * steep * clear(x, y, z);
+                }
+            }
+            for (int i = 0; i + 1 < side; i++) {
+                double x0 = startX + i * CELL - view.x, x1 = x0 + CELL;
+                for (int j = 0; j + 1 < side; j++) {
+                    double z0 = startZ + j * CELL - view.z, z1 = z0 + CELL;
+                    int a = i * side + j, b = a + side;
+                    if (sheetA[a] + sheetA[b] + sheetA[b + 1] + sheetA[a + 1] < 0.012) continue;
+                    q.point(0, x0, sheetY[a], z0, argb(color, sheetA[a]));
+                    q.point(1, x1, sheetY[b], z0, argb(color, sheetA[b]));
+                    q.point(2, x1, sheetY[b + 1], z1, argb(color, sheetA[b + 1]));
+                    q.point(3, x0, sheetY[a + 1], z1, argb(color, sheetA[a + 1]));
+                    q.turnToViewer();
+                }
+            }
+        }
+    }
+
+    /** Mist thins out close to the camera, so it never becomes a flat film over the screen. */
+    private double clear(double x, double y, double z) {
+        double dx = x - q.camX, dy = y - q.camY, dz = z - q.camZ;
+        return smooth((Math.sqrt(dx * dx + dy * dy + dz * dz) - 1.2) / 5);
+    }
+
+    private static final int PUFFS = 90;
+    private final double[][] puff = new double[PUFFS][6];
+
+    private void puffs(double strength, double height, double reach, double drift, int color) {
+        int count = 0;
+        for (int i = 0; i < PUFFS; i++) {
+            double x = wrap(hash(i, 101) * reach * 2 + drift * (0.25 + 0.2 * hash(i, 102)) - view.x, reach * 2);
+            double z = wrap(hash(i, 103) * reach * 2 + drift * 0.12 - view.z, reach * 2);
+            double y = ground - view.y + 0.3 + hash(i, 104) * hash(i, 106) * height * 0.8 + 0.15 * Math.sin(time * 0.3 + i);
+            double edge = 1 - smooth((Math.max(Math.abs(x), Math.abs(z)) - reach * 0.7) / (reach * 0.3));
+            double alpha = strength * 0.5 * edge * clear(x, y, z);
+            if (alpha < 0.008) continue;
+            double dx = x - q.camX, dy = y - q.camY, dz = z - q.camZ;
+            double[] p = puff[count++];
+            p[0] = x; p[1] = y; p[2] = z; p[3] = alpha; p[4] = dx * dx + dy * dy + dz * dz + i * 1e-7; p[5] = i;
+        }
+        // Far ones first.
+        java.util.Arrays.sort(puff, 0, count, (a, b) -> Double.compare(b[4], a[4]));
+        for (int i = 0; i < count; i++) {
+            double[] p = puff[i];
+            double wide = 2.4 + 2.2 * hash((int) p[5], 105);
+            q.cloud(p[0], p[1], p[2], wide, Math.max(0.6, height * 0.34), color, p[3],
+                    (p[0] + view.x) * 0.31 - drift * 0.17, (p[2] + view.z) * 0.31);
+        }
+    }
+
+    // ---------------------------------------------------------------- fireflies and petals
+
+    /** Small things close by, drawn over the mist. */
+    void close(WorldView v, double seconds, double groundHeight) {
+        view = v; time = seconds; ground = groundHeight;
+        if (fireflies.enabled) fireflies();
+        if (petals.enabled) petals();
+    }
+
+    private void fireflies() {
+        int count = (int) fireflies.num("amount"), color = rgb(fireflies, "color");
+        double reach = fireflies.num("radius"), big = fireflies.num("size"), wander = time * fireflies.num("speed");
+        for (int i = 0; i < count; i++) {
+            double x = wrap(hash(i, 111) * reach * 2 + Math.sin(wander * 0.37 + i * 1.9) * 1.1 - view.x, reach * 2);
+            double z = wrap(hash(i, 112) * reach * 2 + Math.cos(wander * 0.29 + i * 2.7) * 1.1 - view.z, reach * 2);
+            double y = ground - view.y + 0.4 + hash(i, 113) * 2.6 + Math.sin(wander * 0.8 + i) * 0.3;
+            double blink = clamp(0.35 + 0.9 * Math.sin(wander * (0.7 + hash(i, 114)) + i * 4.1));
+            double edge = clamp((reach - Math.max(Math.abs(x), Math.abs(z))) / (reach * 0.25));
+            double alpha = blink * edge * q.near(x, y, z);
+            if (alpha <= 0.01) continue;
+            q.glow(x, y, z, 0.16 * big, argb(color, alpha * 0.45));
+            q.glow(x, y, z, 0.035 * big, argb(mix(color, 0xFFFFFF, 0.55), alpha));
+        }
+    }
+
+    private static final int[] BLOSSOM = {0xFFC4DA, 0xFF9FC4, 0xFFE0EC}, LEAVES = {0xD9822B, 0xB4501F, 0xD9B23A},
+            EMBERS = {0xFF7A1F, 0xFFB22E, 0xFF4A1A};
+
+    private void petals() {
+        String style = petals.pick("style");
+        boolean embers = style.equals("Embers"), natural = petals.on("natural");
+        int[] tones = embers ? EMBERS : style.equals("Leaves") ? LEAVES : BLOSSOM;
+        int own = rgb(petals, "color"), count = (int) petals.num("amount");
+        double reach = 11, tall = 8, speed = petals.num("speed");
+        for (int i = 0; i < count; i++) {
+            double fall = (hash(i, 121) + time * speed * (0.06 + 0.05 * hash(i, 122))) % 1;
+            double sway = Math.sin(time * (0.6 + hash(i, 123)) + i) * (embers ? 0.35 : 0.8);
+            double x = wrap(hash(i, 124) * reach * 2 + sway - view.x, reach * 2);
+            double z = wrap(hash(i, 125) * reach * 2 + sway * 0.6 - view.z, reach * 2);
+            // Embers rise; everything else falls.
+            double y = ground - view.y - 0.2 + tall * (embers ? fall : 1 - fall);
+            double edge = clamp((reach - Math.max(Math.abs(x), Math.abs(z))) / 3);
+            double alpha = edge * clamp(fall * 6) * clamp((1 - fall) * 6) * q.near(x, y, z);
+            if (alpha <= 0.01) continue;
+            int color = natural ? tones[i % tones.length] : own;
+            if (embers) {
+                q.glow(x, y, z, 0.12, argb(color, alpha * 0.45));
+                q.glow(x, y, z, 0.032, argb(mix(color, 0xFFFFFF, 0.4), alpha));
+                continue;
+            }
+            // A small flake that tumbles as it falls.
+            double spin = time * (1.4 + 2 * hash(i, 126)) + i, tip = Math.sin(time * 1.1 + i * 2.2);
+            double size = style.equals("Leaves") ? 0.13 : 0.095;
+            double ax = Math.cos(spin) * size, az = Math.sin(spin) * size, ay = tip * size * 0.6;
+            double bx = -Math.sin(spin) * size * 0.55, bz = Math.cos(spin) * size * 0.55, by = (1 - Math.abs(tip)) * size * 0.4;
+            int argb = argb(color, alpha * 0.92);
+            q.point(0, x + ax, y + ay, z + az, argb); q.point(1, x + bx, y + by, z + bz, argb);
+            q.point(2, x - ax, y - ay, z - az, argb); q.point(3, x - bx, y - by, z - bz, argb);
+            q.turnToViewer();
+        }
+    }
+}

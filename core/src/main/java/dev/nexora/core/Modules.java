@@ -94,23 +94,51 @@ public final class Modules {
 
         larp("hodl_timer", "HODL Timer", "How long this play session has lasted", 0.5f, 0.12f);
 
+        m = module("btc_moon", "To The Moon", "A Bitcoin moon in the sky with a rocket", Category.BITCOIN);
+        m.add(slider("size", "Size", 1, 0.5, 2, 0.1)); m.add(new Setting.Toggle("rocket", "Rocket", true));
+
+        m = module("laser_eyes", "Laser Eyes", "The meme: short beams from your eyes, seen in third person", Category.BITCOIN);
+        m.add(new Setting.Tint("color", "Color", 0xFF2B2B)); m.add(slider("length", "Length", 1.4, 0.5, 3, 0.1));
+
+        larp("fear_greed", "Fear & Greed Meter", "A made-up market mood gauge", 0.5f, 0.2f);
+        larp("halving", "Halving Countdown", "A pretend countdown to the reward being cut in half", 0.01f, 0.4f);
+        larp("larp_news", "Fake News Ticker", "Silly made-up headlines, always marked SIM", 0.5f, 0.88f);
+        larp("pizza_index", "Pizza Index", "Your fake coins in pizzas at the famous 2010 price", 0.01f, 0.52f);
+
         m = module("pay_day", "Pay Day Popups", "Pop-ups for pretend earnings, always marked FAKE", Category.BITCOIN);
         m.add(new Setting.Toggle("kills", "On eliminations", true));
         m.add(new Setting.Toggle("random", "Surprise pay days", true));
         m.add(slider("every", "Seconds between surprises", 90, 30, 300, 15));
+        m.add(new Setting.Toggle("alerts", "Fake market alerts", true));
+    }
+
+    /** Colour presets shared by the three auroras; Custom shows two colour pickers. */
+    private static void auroraColors(Module m, String preset) {
+        Setting.Choice choice = m.add(new Setting.Choice("preset", "Preset", preset,
+                "Aurora", "White", "Emerald", "Rose", "Dusk", "Nebula", "Custom"));
+        m.add(new Setting.Tint("color", "Bottom color", 0x35F2A6)).visibleWhen(() -> choice.is("Custom"));
+        m.add(new Setting.Tint("top_color", "Top color", 0x4D6DFF)).visibleWhen(() -> choice.is("Custom"));
     }
 
     private static Setting.Tint tint() { return new Setting.Tint("color", "Color"); }
 
+    /** A switch for a second colour, and the colour itself once it is on. */
+    private static void twoTone(Module m, int second) {
+        Setting.Toggle two = m.add(new Setting.Toggle("two_tone", "Two colors", false));
+        m.add(new Setting.Tint("color2", "Second color", second)).visibleWhen(() -> two.value);
+    }
+
     public Modules() {
         Module m;
         m = module("hit_effects", "Hit Effects", "Bursts of light on entities you attack", Category.COMBAT);
-        m.add(new Setting.Choice("style", "Style", "Burst", "Burst", "Ring", "Spiral"));
-        m.add(tint()); m.add(slider("amount", "Amount", 18, 6, 48, 1)); m.add(slider("size", "Size", 0.8, 0.3, 2, 0.1));
+        m.add(new Setting.Choice("style", "Style", "Burst", "Burst", "Ring", "Spiral", "Stars", "Hearts",
+                "Shatter", "Lightning"));
+        m.add(tint()); twoTone(m, 0xFFFFFF); m.add(slider("amount", "Amount", 18, 6, 48, 1)); m.add(slider("size", "Size", 0.8, 0.3, 2, 0.1));
 
         m = module("kill_effect", "Kill Effect", "Celebrates a target you hit being eliminated", Category.COMBAT);
-        m.add(new Setting.Choice("style", "Style", "Pillar", "Pillar", "Nova"));
-        m.add(tint()); m.add(slider("size", "Size", 1.2, 0.5, 2.5, 0.1));
+        m.add(new Setting.Choice("style", "Style", "Pillar", "Pillar", "Nova", "Lightning Strike", "Fireworks",
+                "Soul", "Vortex"));
+        m.add(tint()); twoTone(m, 0x27C8E8); m.add(slider("size", "Size", 1.2, 0.5, 2.5, 0.1));
 
         // On from the start, so the game's blocky hit particles are replaced without any setup.
         m = new Module("sword_fx", "Sword Particles", "Redraws critical, enchanted and sweep particles",
@@ -126,16 +154,20 @@ public final class Modules {
         m.add(slider("size", "Size", 1, 0.5, 2, 0.1));
 
         m = module("hit_marker", "Hit Marker", "Brief crosshair flash when you attack", Category.COMBAT);
+        m.add(new Setting.Choice("style", "Style", "Cross", "Cross", "Plus", "Ring", "Corners", "Burst"));
         m.add(tint()); m.add(slider("size", "Size", 7, 4, 16, 1)); m.add(slider("duration", "Duration (ms)", 220, 80, 600, 20));
+        m.add(slider("thickness", "Thickness", 1.2, 0.6, 3, 0.2)); m.add(new Setting.Toggle("pop", "Pop outwards", false));
 
         m = module("jump_circles", "Jump Circles", "Circles on the ground when you jump or land", Category.MOVEMENT);
-        m.add(new Setting.Choice("style", "Style", "Ring", "Ring", "Double", "Ripple", "Arcs"));
-        m.add(tint()); m.add(slider("size", "Size", 1.2, 0.5, 3, 0.1)); m.add(slider("speed", "Animation speed", 1, 0.4, 2.5, 0.1));
+        m.add(new Setting.Choice("style", "Style", "Ring", "Ring", "Double", "Ripple", "Arcs", "Hexagon", "Star",
+                "Rune", "Shockwave"));
+        m.add(tint()); twoTone(m, 0xFF6FB5); m.add(slider("size", "Size", 1.2, 0.5, 3, 0.1)); m.add(slider("speed", "Animation speed", 1, 0.4, 2.5, 0.1));
         m.add(new Setting.Toggle("jump", "On jump", true)); m.add(new Setting.Toggle("land", "On landing", true));
 
         m = module("motion_trail", "Motion Trail", "A smooth ribbon of light behind your character", Category.MOVEMENT);
-        m.add(new Setting.Choice("style", "Style", "Ribbon", "Ribbon", "Lines"));
-        m.add(tint()); m.add(slider("size", "Size", 0.7, 0.3, 2, 0.1));
+        m.add(new Setting.Choice("style", "Style", "Ribbon", "Ribbon", "Lines", "Helix", "Sparkles", "Stars"));
+        m.add(tint()); twoTone(m, 0xFF6FB5); m.add(slider("size", "Size", 0.7, 0.3, 2, 0.1));
+        m.add(slider("length", "Length", 1, 0.5, 3, 0.1));
 
         m = module("fps_boost", "FPS Boost (Potato Mode)", "Lowers video settings; restores them when off", Category.VISUALS);
         m.add(slider("distance", "Render distance (max)", 6, 2, 12, 1));
@@ -149,26 +181,83 @@ public final class Modules {
         m.add(new Setting.Toggle("effects", "Pause NEXORA effects", true));
 
         m = module("drift", "Drift", "Wireframe shapes and motes floating in the world", Category.VISUALS);
-        m.add(new Setting.Choice("shape", "Shape", "Mixed", "Mixed", "Cubes", "Diamonds", "Motes"));
+        m.add(new Setting.Choice("shape", "Shape", "Mixed", "Mixed", "Cubes", "Diamonds", "Motes", "Stars", "Hearts",
+                "Crystals"));
         m.add(tint()); m.add(slider("amount", "Amount", 9, 1, 24, 1)); m.add(slider("radius", "Radius", 7, 3, 14, 1));
+        m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
 
         m = module("bloom", "Bloom", "Soft glow around the HUD, dimmed in the dark", Category.VISUALS);
         m.add(tint()); m.add(slider("intensity", "Intensity", 0.4, 0.1, 1, 0.05)); m.add(new Setting.Toggle("hud", "HUD halo", true));
         m.add(slider("night", "Night strength", 0.25, 0, 1, 0.05)); m.add(new Setting.Toggle("edge", "Screen edge glow", false));
 
+        m = module("fireflies", "Fireflies", "Blinking lights wandering around you", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xD8FF6A));
+        m.add(slider("amount", "Amount", 34, 6, 70, 1)); m.add(slider("radius", "Radius", 9, 4, 16, 1));
+        m.add(slider("size", "Size", 1, 0.5, 2.5, 0.1)); m.add(slider("speed", "Animation speed", 1, 0.2, 3, 0.1));
+
+        m = module("petals", "Falling Petals", "Petals, leaves or rising embers around you", Category.VISUALS);
+        m.add(new Setting.Choice("style", "Style", "Petals", "Petals", "Leaves", "Embers"));
+        m.add(new Setting.Toggle("natural", "Natural colors", true));
+        Setting.Toggle natural = (Setting.Toggle) m.setting("natural");
+        m.add(tint()).visibleWhen(() -> !natural.value);
+        m.add(slider("amount", "Amount", 150, 20, 300, 10)); m.add(slider("speed", "Animation speed", 1, 0.3, 3, 0.1));
+
+        m = module("vignette", "Vignette", "Soft color shading around the screen edges", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0x000000));
+        m.add(slider("strength", "Intensity", 0.4, 0.1, 0.8, 0.05)); m.add(slider("size", "Size", 0.22, 0.1, 0.4, 0.01));
+
+        // Kept faint on purpose: it is a mood, not a way to change what can be seen.
+        m = module("color_wash", "Color Wash", "A faint color tint over the screen", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xFF9447)); m.add(slider("strength", "Intensity", 0.06, 0.02, 0.15, 0.01));
+
         m = module("glow", "Glow", "Cosmetic aura around your own character", Category.PLAYER);
-        m.add(new Setting.Choice("style", "Style", "Orbs", "Orbs", "Rings", "Helix"));
-        m.add(tint()); m.add(slider("density", "Density", 3, 1, 10, 1)); m.add(slider("radius", "Radius", 0.7, 0.4, 1.5, 0.1));
+        m.add(new Setting.Choice("style", "Style", "Orbs", "Orbs", "Rings", "Helix", "Halo", "Flames", "Hearts",
+                "Galaxy"));
+        m.add(tint()); twoTone(m, 0x27C8E8); m.add(slider("density", "Density", 3, 1, 10, 1)); m.add(slider("radius", "Radius", 0.7, 0.4, 1.5, 0.1));
+
+        m = module("wings", "Wings", "Wings that beat on your back, seen in third person", Category.PLAYER);
+        m.add(new Setting.Choice("style", "Style", "Angel", "Angel", "Dragon", "Fairy"));
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF)); m.add(new Setting.Tint("color2", "Tip color", 0xA9C9FF));
+        m.add(slider("size", "Size", 1, 0.6, 1.6, 0.05)); m.add(slider("speed", "Beat speed", 1, 0, 3, 0.1));
+        m.add(new Setting.Toggle("glow", "Glow", true));
 
         m = module("blade", "Blade Cosmetics", "Swing trail while holding a sword", Category.PLAYER);
-        m.add(new Setting.Choice("style", "Style", "Arc", "Arc", "Sparks")); m.add(tint());
+        m.add(new Setting.Choice("style", "Style", "Arc", "Arc", "Sparks", "Twin", "Flame", "Lightning")); m.add(tint());
+        twoTone(m, 0xFFFFFF);
         m.add(slider("size", "Size", 0.7, 0.3, 1.5, 0.1));
 
         m = module("sky", "Aurora Sky", "Aurora curtains up in the sky", Category.WORLD);
-        m.add(new Setting.Choice("preset", "Preset", "Aurora", "Aurora", "Dusk", "Nebula", "Custom"));
-        Setting.Choice preset = (Setting.Choice) m.setting("preset");
-        m.add(tint()).visibleWhen(() -> preset.is("Custom"));
+        m.add(new Setting.Choice("version", "Version", "Classic", "Classic", "Remastered"));
+        auroraColors(m, "Aurora");
         m.add(slider("intensity", "Intensity", 0.6, 0.1, 1, 0.05)); m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
+        m.add(slider("lift", "Height", 0, -10, 25, 1));
+
+        m = module("aurora_pillars", "Aurora Pillars", "Shafts of light rising around the horizon", Category.WORLD);
+        auroraColors(m, "White");
+        m.add(slider("intensity", "Intensity", 0.7, 0.1, 1, 0.05)); m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
+        m.add(slider("amount", "Amount", 26, 8, 48, 1));
+
+        m = module("aurora_corona", "Aurora Corona", "Rays spreading from a point overhead", Category.WORLD);
+        auroraColors(m, "Emerald");
+        m.add(slider("intensity", "Intensity", 0.65, 0.1, 1, 0.05)); m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
+        m.add(slider("reach", "Size", 34, 15, 55, 1));
+
+        m = module("fog", "Custom Fog", "Recolors the game's own fog and brings it closer", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xC9D2DE));
+        m.add(slider("distance", "Distance (blocks)", 64, 12, 192, 4));
+        m.add(slider("softness", "Softness", 0.8, 0.1, 1, 0.05));
+        m.add(slider("strength", "Color strength", 1, 0, 1, 0.05));
+        m.add(new Setting.Toggle("dim", "Darker at night", true));
+
+        m = module("starfield", "Extra Stars", "Hundreds of twinkling stars", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF));
+        m.add(slider("amount", "Amount", 450, 50, 900, 25)); m.add(slider("size", "Size", 1, 0.5, 2.5, 0.1));
+        m.add(slider("twinkle", "Twinkle", 0.7, 0, 1, 0.05)); m.add(new Setting.Toggle("mixed", "Colored stars", false));
+        m.add(new Setting.Toggle("night", "Only at night", true));
+
+        m = module("shooting_stars", "Shooting Stars", "Meteors streaking across the sky", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xDDE6FF)); m.add(slider("frequency", "How often", 1.5, 0.3, 5, 0.1));
+        m.add(slider("size", "Size", 1, 0.5, 3, 0.1)); m.add(slider("length", "Tail length", 1, 0.4, 3, 0.1));
 
         m = module("weather", "Weather", "Minecraft's own rain or snow, only for you", Category.WORLD);
         m.add(new Setting.Choice("type", "Type", "Snow", "Rain", "Snow"));
@@ -178,10 +267,13 @@ public final class Modules {
 
         m = module("sun_rays", "Sun Rays", "Light beams fanning out from the sun", Category.WORLD);
         m.add(new Setting.Tint("ray_color", "Color", 0xFFDF9E)); m.add(slider("intensity", "Intensity", 0.5, 0.1, 1, 0.05));
+        m.add(slider("count", "Beams", 11, 5, 24, 1)); m.add(slider("reach", "Beam length", 1, 0.5, 2, 0.1));
+        m.add(slider("spin", "Animation speed", 1, 0, 5, 0.1));
 
-        m = module("mist", "Mist", "Low haze drifting around you", Category.WORLD);
-        m.add(new Setting.Tint("haze_color", "Color", 0xC4CEDC)); m.add(slider("intensity", "Intensity", 0.35, 0.1, 0.8, 0.05));
-        m.add(slider("blocks", "Height (blocks)", 3, 1, 8, 0.5));
+        m = module("mist", "Mist", "Patchy mist and haze drifting along the ground", Category.WORLD);
+        m.add(new Setting.Tint("haze_color", "Color", 0xD3DBE6)); m.add(slider("intensity", "Intensity", 0.55, 0.1, 1, 0.05));
+        m.add(slider("blocks", "Height (blocks)", 2.5, 1, 6, 0.5)); m.add(slider("radius", "Radius", 20, 10, 30, 1));
+        m.add(slider("speed", "Drift speed", 1, 0, 3, 0.1));
 
         m = module("crosshair", "Crosshair", "Replaces the vanilla crosshair with your own", Category.CROSSHAIR);
         m.add(new Setting.Choice("style", "Style", "Gap", Crosshairs.names()));
@@ -192,16 +284,29 @@ public final class Modules {
         m.add(new Setting.Toggle("outline", "Dark outline", true));
         m.add(new Setting.Toggle("indicator", "Attack cooldown bar", true));
 
-        element("fps", "FPS", "Frames per second", true, 0.01f, 0.02f);
-        element("ping", "Ping", "Connection latency", true, 0.01f, 0.09f);
-        element("cps", "CPS", "Left and right clicks per second", true, 0.01f, 0.16f);
-        element("coords", "Coordinates", "Your X, Y and Z position", true, 0.01f, 0.23f)
-                .add(new Setting.Toggle("decimals", "Decimals", false));
+        HudElement hud = element("fps", "FPS", "Frames per second", true, 0.01f, 0.02f);
+        hud.add(new Setting.Toggle("graph", "Live graph", false));
+        hud.add(new Setting.Toggle("colors", "Color by speed", false));
+        hud = element("ping", "Ping", "Connection latency", true, 0.01f, 0.09f);
+        hud.add(new Setting.Toggle("bars", "Signal bars", false));
+        hud.add(new Setting.Toggle("colors", "Color by quality", false));
+        element("cps", "CPS", "Left and right clicks per second", true, 0.01f, 0.16f)
+                .add(new Setting.Toggle("peak", "Best this session", false));
+        hud = element("coords", "Coordinates", "Your X, Y and Z position", true, 0.01f, 0.23f);
+        hud.add(new Setting.Choice("layout", "Layout", "Stacked", "Stacked", "One line"));
+        hud.add(new Setting.Toggle("decimals", "Decimals", false));
+        hud.add(new Setting.Toggle("facing", "Facing", false));
+        hud = element("clock", "Clock", "The time on your computer", false, 0.82f, 0.02f);
+        hud.add(new Setting.Choice("format", "Format", "24-hour", "24-hour", "12-hour"));
+        hud.add(new Setting.Toggle("seconds", "Seconds", false));
+        element("compass", "Compass", "A sliding strip showing which way you face", false, 0.5f, 0.16f)
+                .add(slider("width", "Width", 150, 90, 240, 10));
         HudElement k = element("keystrokes", "Keystrokes", "Animated movement keys and mouse buttons", true, 0.01f, 0.75f);
         k.add(new Setting.Toggle("space", "Space bar", true));
         k.add(new Setting.Toggle("sprint", "Sprint indicator", false));
         k.add(new Setting.Toggle("sneak", "Sneak indicator", false));
         k.add(new Setting.Toggle("clicks", "CPS on mouse buttons", true));
+        k.add(new Setting.Toggle("glow", "Glow when pressed", false));
         // Starts in a familiar music green; it can be changed or set to follow the theme.
         HudElement music = new HudElement("spotify", "Spotify", "The song playing in your Spotify app", false,
                 0.5f, 0.02f, new Setting.Tint("color", "Color", 0x1ED760));

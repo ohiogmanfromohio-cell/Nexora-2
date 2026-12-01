@@ -45,6 +45,12 @@ public abstract class Widgets {
 
     protected Widgets(Nexora nx) { this.nx = nx; }
 
+    /** Ready-made colours, two rows of nine. */
+    private static final int[] SWATCHES = {
+        0xFFFFFF, 0xDDE6F5, 0xA9C9FF, 0x4D8DFF, 0x27C8E8, 0x35F2A6, 0x3DD68C, 0xA8E05F, 0xF2C94C,
+        0xFF9447, 0xF7931A, 0xFF5D6C, 0xFF6FB5, 0xFFC4DA, 0xC65CFF, 0x8B7CFF, 0x2B3A8C, 0x777C86,
+    };
+
     protected void begin(Canvas canvas, float mouseX, float mouseY, float delta) {
         c = canvas; mx = mouseX; my = mouseY; dt = Math.max(0, Math.min(0.1f, delta));
         regions.clear(); clips.clear();
@@ -226,41 +232,45 @@ public abstract class Widgets {
             boolean open = id.equals(openPicker);
             c.round(x + w - 22, y + 2, 22, 12, R, tn.resolve(theme));
             c.outline(x + w - 22, y + 2, 22, 12, R, 0x55FFFFFF);
-            if (tn.followTheme) {
-                String th = t("Theme color");
+            if (tn.followTheme || tn.rainbow) {
+                String th = t(tn.rainbow ? "Rainbow" : "Theme color");
                 c.text(th, x + w - 28 - c.textWidth(th, 7), y + 5, 7, FAINT);
             }
             hit(x, y, w, 16, () -> openPicker = open ? null : id);
             if (!open) return 18;
-            float sx = x, sy = y + 20;
-            c.round(sx, sy, 28, 12, R, theme);
-            c.textCentered("Auto", sx + 14, sy + 3, 6.5f, INK);
-            if (tn.followTheme) c.outline(sx - 1, sy - 1, 30, 14, R, TEXT);
-            hit(sx, sy, 28, 12, () -> { tn.followTheme = true; nx.changed(); });
-            sx += 32;
-            int[] swatches = {0xFFFFFF, 0x8B7CFF, 0x4D8DFF, 0x27C8E8, 0x3DD68C, 0xF2C94C, 0xFF9447, 0xFF5D6C, 0xFF6FB5};
-            float sw = Math.min(12, (x + w - sx) / swatches.length - 2);
-            for (int rgb : swatches) {
-                c.round(sx, sy, sw, 12, R, 0xFF000000 | rgb);
-                if (!tn.followTheme && tn.rgb == rgb) c.outline(sx - 1, sy - 1, sw + 2, 14, R, TEXT);
-                hit(sx, sy, sw, 12, () -> { tn.followTheme = false; tn.rgb = rgb; nx.changed(); });
-                sx += sw + 2;
+            float sy = y + 20, half = (w - 4) / 2;
+            c.round(x, sy, half, 12, R, theme);
+            c.textCentered(t("Theme color"), x + half / 2, sy + 3, 6.5f, INK);
+            if (tn.followTheme && !tn.rainbow) c.outline(x - 1, sy - 1, half + 2, 14, R, TEXT);
+            hit(x, sy, half, 12, () -> { tn.followTheme = true; tn.rainbow = false; nx.changed(); });
+            float rx = x + half + 4;
+            for (int i = 0; i < 12; i++)
+                c.rect(rx + half * i / 12, sy, half / 12, 12, Setting.Tint.rainbowAt(i * 1000L));
+            c.textCentered(t("Rainbow"), rx + half / 2, sy + 3, 6.5f, INK);
+            if (tn.rainbow) c.outline(rx - 1, sy - 1, half + 2, 14, R, TEXT);
+            hit(rx, sy, half, 12, () -> { tn.rainbow = true; tn.followTheme = false; nx.changed(); });
+            float sw = (w - 8 * 2) / 9;
+            for (int i = 0; i < SWATCHES.length; i++) {
+                int rgb = SWATCHES[i];
+                float sx = x + (i % 9) * (sw + 2), ry = y + 35 + (i / 9) * 14;
+                c.round(sx, ry, sw, 12, R, 0xFF000000 | rgb);
+                if (!tn.followTheme && !tn.rainbow && tn.rgb == rgb) c.outline(sx - 1, ry - 1, sw + 2, 14, R, TEXT);
+                hit(sx, ry, sw, 12, () -> { tn.use(rgb); nx.changed(); });
             }
             float[] hsb = rgbToHsb(tn.resolve(theme));
             String[] names = {"Hue", "Saturation", "Brightness"};
             for (int i = 0; i < 3; i++) {
                 int idx = i;
-                float ry = y + 38 + i * 13;
+                float ry = y + 66 + i * 13;
                 c.text(names[i], x, ry + 1, 7, FAINT);
                 slider(id + ".hsb" + i, x + 46, ry, w - 46, hsb[i], tn.resolve(theme), f -> {
                     float[] cur = rgbToHsb(tn.resolve(theme));
                     cur[idx] = f;
                     // Keep a little saturation and brightness so the hue is not lost on the next frame.
-                    tn.rgb = hsbToRgb(Math.min(cur[0], 0.999f), Math.max(cur[1], 0.02f), Math.max(cur[2], 0.05f));
-                    tn.followTheme = false;
+                    tn.use(hsbToRgb(Math.min(cur[0], 0.999f), Math.max(cur[1], 0.02f), Math.max(cur[2], 0.05f)));
                 });
             }
-            return 80;
+            return 108;
         }
         Setting.Bind b = (Setting.Bind) s;
         c.text(c.fit(label, 8, w - 62), x, y + 5, 8, MUTED);

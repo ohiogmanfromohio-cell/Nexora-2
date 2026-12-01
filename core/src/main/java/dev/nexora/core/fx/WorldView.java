@@ -10,6 +10,10 @@ public abstract class WorldView {
     /** False while spectating or invisible. */
     public boolean bodyVisible = true;
     public boolean onGround;
+    /** Where your head is turned, in degrees, as Minecraft measures it. */
+    public float yaw, pitch;
+    /** Which way your body faces; it lags behind the head. */
+    public float bodyYaw;
     public long timeOfDay, ticks;
     public float partial;
     public int renderChunks = 8;

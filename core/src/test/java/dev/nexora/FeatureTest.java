@@ -469,9 +469,14 @@ final class FeatureTest {
         Sink idle = new Sink(); scene.render(view(64), idle);
         check("idle world draws nothing", idle.layers.isEmpty() && !scene.active());
 
-        for (String id : List.of("sky", "sun_rays", "mist", "drift")) {
+        for (String id : List.of("sky", "sun_rays", "mist", "drift", "aurora_pillars", "aurora_corona", "starfield",
+                "shooting_stars", "fireflies", "petals", "btc_moon")) {
             w.modules.get(id).enabled = true;
-            Sink s = new Sink(); scene.render(view(64), s);
+            Sink s = new Sink();
+            WorldView when = view(64); when.timeOfDay = 18000;
+            if (id.equals("sun_rays")) when.timeOfDay = 6000;
+            // Meteors only appear now and then, so look at several moments.
+            for (long tick = 900; s.vertices.isEmpty() && tick < 1400; tick += 5) { when.ticks = tick; scene.render(when, s); }
             check("world draws " + id, !s.vertices.isEmpty() && s.vertices.size() % 4 == 0 && s.finite && s.open == 0);
             check("front faces viewer " + id, facing(s));
             check("inside view range " + id, s.vertices.stream().allMatch(p -> Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) < 8 * 16 * 1.4));
@@ -526,6 +531,232 @@ final class FeatureTest {
         w.modules.get("fps_boost").enabled = false;
         Sink all = new Sink(); scene.render(view(60), all);
         check("everything together", all.finite && all.open == 0 && scene.quads() < 20000);
+        visuals(fake);
+    }
+
+    /** 0.6.0: aurora versions, mist, fog rules, colours and the new overlays. */
+    private static void visuals(CoreTest.Fake fake) throws Exception {
+        Path dir = Files.createTempDirectory("nexora-visuals");
+        Nexora v = new Nexora(fake, dir, s -> { });
+        WorldScene scene = new WorldScene(v, new WorldEffects(v));
+        WorldView night = view(64); night.timeOfDay = 18000;
+
+        v.modules.get("sky").enabled = true;
+        ((Setting.Choice) v.modules.get("sky").setting("version")).value = "Remastered";
+        for (String preset : List.of("Aurora", "White", "Emerald", "Rose", "Dusk", "Nebula", "Custom")) {
+            ((Setting.Choice) v.modules.get("sky").setting("preset")).value = preset;
+            Sink s = new Sink(); scene.render(night, s);
+            check("remastered aurora " + preset, !s.vertices.isEmpty() && s.finite && s.open == 0 && facing(s));
+        }
+        check("custom aurora colours appear when chosen", v.modules.get("sky").setting("top_color").isVisible()
+                && !v.modules.get("aurora_corona").setting("top_color").isVisible());
+        v.modules.get("sky").enabled = false;
+
+        v.modules.get("mist").enabled = true;
+        for (double[] size : new double[][]{{1, 10}, {2.5, 20}, {6, 30}}) {
+            ((Setting.Slider) v.modules.get("mist").setting("blocks")).set(size[0]);
+            ((Setting.Slider) v.modules.get("mist").setting("radius")).set(size[1]);
+            Sink s = new Sink(); scene.render(view(64), s);
+            check("mist " + size[0], !s.vertices.isEmpty() && s.finite && facing(s) && scene.quads() < 12000);
+        }
+        check("mist has gaps and banks", density(0) && density(1));
+        v.modules.get("mist").enabled = false;
+
+        v.modules.get("laser_eyes").enabled = true;
+        WorldView first = view(64); first.bodyVisible = true;
+        Sink hidden = new Sink(); scene.render(first, hidden);
+        check("no laser eyes in first person", hidden.vertices.isEmpty());
+        WorldView behind = view(64); behind.bodyVisible = true; behind.cameraZ = -4;
+        Sink beams = new Sink(); scene.render(behind, beams);
+        check("laser eyes in third person", !beams.vertices.isEmpty() && beams.finite);
+        v.modules.get("laser_eyes").enabled = false;
+
+        // Fog: it may only ever bring the game's own fog closer.
+        Module fog = v.modules.get("fog");
+        check("fog off leaves the game alone", !v.fog.active() && v.fogHooked);
+        fog.enabled = true;
+        check("fog on", v.fog.active());
+        boolean closerOnly = true, ordered = true;
+        for (double distance : new double[]{12, 64, 192})
+            for (double softness : new double[]{0.1, 0.8, 1}) {
+                ((Setting.Slider) fog.setting("distance")).set(distance);
+                ((Setting.Slider) fog.setting("softness")).set(softness);
+                for (float[] game : new float[][]{{0, 5}, {-8, 96}, {2, 3}, {120, 256}, {0, 1024}}) {
+                    float end = v.fog.end(game[1]), start = v.fog.start(game[0], game[1]);
+                    closerOnly &= end <= game[1] && start <= game[0];
+                    ordered &= start < end;
+                }
+            }
+        check("fog never moves farther away", closerOnly);
+        check("fog starts before it ends", ordered);
+        ((Setting.Slider) fog.setting("strength")).set(0);
+        float[] same = v.fog.color(0.1f, 0.2f, 0.3f, 1);
+        check("no colour strength keeps the game's colour",
+                Math.abs(same[0] - 0.1f) < 1e-5 && Math.abs(same[1] - 0.2f) < 1e-5 && Math.abs(same[2] - 0.3f) < 1e-5);
+        ((Setting.Slider) fog.setting("strength")).set(1);
+        check("fog darkens at night", v.fog.color(0, 0, 0, 0.1f)[0] < v.fog.color(0, 0, 0, 1)[0]);
+        v.modules.get("fps_boost").enabled = true;
+        ((Setting.Toggle) v.modules.get("fps_boost").setting("effects")).value = true;
+        check("fps boost pauses fog", !v.fog.active());
+        v.modules.get("fps_boost").enabled = false;
+        fog.enabled = false;
+
+        // Rainbow colours save and load, and every hue stays solid.
+        Setting.Tint tint = (Setting.Tint) v.modules.get("fireflies").setting("color");
+        tint.rainbow = true; tint.followTheme = false;
+        check("rainbow saves", tint.save().getAsString().equals("rainbow"));
+        Setting.Tint loaded = new Setting.Tint("color", "Color", 0x123456);
+        loaded.load(tint.save());
+        check("rainbow loads", loaded.rainbow);
+        loaded.load(new com.google.gson.JsonPrimitive("#ABCDEF"));
+        check("a fixed colour ends rainbow", !loaded.rainbow && loaded.resolve(0) == 0xFFABCDEF);
+        loaded.rainbow = true; loaded.reset();
+        check("reset ends rainbow", !loaded.rainbow);
+        boolean moving = Setting.Tint.rainbowAt(0) != Setting.Tint.rainbowAt(4_000);
+        for (int t = 0; t < 12_000; t += 250) moving &= Setting.Tint.rainbowAt(t) >>> 24 == 255;
+        check("rainbow cycles", moving);
+
+        styles(v, scene);
+        menus(fake);
+
+        // Screen shading stays faint.
+        for (String id : List.of("vignette", "color_wash")) {
+            v.modules.get(id).enabled = true;
+            CoreTest.Rec rec = new CoreTest.Rec();
+            new dev.nexora.core.fx.ScreenEffects(v).render(rec, 640, 360, 5_000);
+            check("overlay draws " + id, rec.rects > 0 && rec.clips == 0);
+            v.modules.get(id).enabled = false;
+        }
+        check("colour wash cannot be strong", ((Setting.Slider) v.modules.get("color_wash").setting("strength")).max <= 0.15);
+    }
+
+    /** Every choice of every effect style draws sound geometry facing the viewer. */
+    private static void styles(Nexora v, WorldScene scene) {
+        WorldEffects fx = new WorldEffects(v);
+        WorldScene own = new WorldScene(v, fx);
+        for (String id : List.of("hit_effects", "kill_effect", "jump_circles", "motion_trail", "glow", "blade", "wings")) {
+            Module m = v.modules.get(id);
+            m.enabled = true;
+            if (!id.equals("wings")) ((Setting.Toggle) m.setting("two_tone")).value = true;
+            for (String style : ((Setting.Choice) m.setting("style")).options) {
+                ((Setting.Choice) m.setting("style")).value = style;
+                fx.clear();
+                var self = new WorldEffects.Self(); self.y = 64; self.onGround = true; self.holdingSword = true;
+                fx.tick(self);
+                if (id.equals("hit_effects")) fx.hit(0, 65, 3);
+                if (id.equals("kill_effect")) fx.eliminated(0, 64, 5);
+                if (id.equals("jump_circles")) { self.onGround = false; self.vy = 0.42; }
+                if (id.equals("blade")) self.swinging = true;
+                for (int i = 0; i < 6; i++) { if (id.equals("motion_trail")) self.x += 0.25; fx.tick(self); self.vy = 0; }
+                WorldView at = view(64);
+                at.bodyVisible = true; at.cameraZ = -4; at.cameraY = 0.8; at.x = self.x;
+                Sink s = new Sink();
+                int most = 0;
+                boolean sound = true;
+                // Some styles flash or launch late, so look across their whole life.
+                for (int age = 0; age < 30; age++) {
+                    s = new Sink(); own.render(at, s);
+                    sound &= s.finite && s.open == 0 && facing(s, at.cameraX, at.cameraY, at.cameraZ) && own.quads() < 6000;
+                    most = Math.max(most, s.vertices.size());
+                    if (id.equals("motion_trail") || id.equals("wings") || id.equals("glow")) break;
+                    fx.tick(self);
+                }
+                check(id + " style " + style, most > 0 && sound);
+            }
+            m.reset();
+        }
+        Module wings = v.modules.get("wings");
+        wings.enabled = true;
+        WorldView inside = view(64); inside.bodyVisible = true;
+        Sink none = new Sink(); own.render(inside, none);
+        check("wings stay out of first person", none.vertices.isEmpty());
+        WorldView lying = view(64); lying.bodyVisible = true; lying.cameraZ = -4; lying.feetY = lying.y - 0.4;
+        Sink flat = new Sink(); own.render(lying, flat);
+        check("wings hide while swimming or gliding", flat.vertices.isEmpty());
+        WorldView north = view(64); north.bodyVisible = true; north.cameraZ = -4;
+        Sink a = new Sink(); own.render(north, a);
+        north.bodyYaw = 90;
+        Sink b = new Sink(); own.render(north, b);
+        check("wings turn with the body", Math.abs(a.vertices.stream().mapToDouble(p -> p[2]).average().orElse(0)
+                - b.vertices.stream().mapToDouble(p -> p[2]).average().orElse(0)) > 0.3);
+        wings.reset();
+    }
+
+    /** HUD panel styles and extras, hit marker styles, and the new sliders on world effects. */
+    private static void menus(CoreTest.Fake fake) throws Exception {
+        Nexora n = new Nexora(fake, Files.createTempDirectory("nexora-menus"), s -> { });
+        var hud = new dev.nexora.core.hud.HudRenderer(n);
+        for (var e : hud.elements()) e.enabled = true;
+        for (String style : n.modules.hud().get(0).style.options) {
+            for (var e : hud.elements()) e.style.value = style;
+            CoreTest.Rec rec = new CoreTest.Rec();
+            hud.render(rec, 960, 540, 0.05f, 100_000);
+            check("hud panel style " + style, rec.rects > 20 && rec.clips == 0);
+        }
+        for (var e : hud.elements()) {
+            for (var other : hud.elements()) other.enabled = other == e;
+            CoreTest.Rec plain = new CoreTest.Rec();
+            hud.render(plain, 960, 540, 0.05f, 100_000);
+            float before = e.lastW * e.lastH;
+            for (var s : e.settings) if (s instanceof Setting.Toggle && !s.id.equals("hide")) ((Setting.Toggle) s).value = true;
+            CoreTest.Rec full = new CoreTest.Rec();
+            for (int i = 0; i < 30; i++) { full = new CoreTest.Rec(); hud.render(full, 960, 540, 0.05f, 100_000 + i * 300L); }
+            check("hud extras " + e.id, before > 0 && e.lastW > 0 && e.lastX + e.lastW <= 960.01f && full.rects > 0
+                    && full.clips == 0);
+        }
+        check("clock formats", dev.nexora.core.hud.HudRenderer.clock(java.time.LocalTime.of(0, 5, 9), true, false).equals("12:05 AM")
+                && dev.nexora.core.hud.HudRenderer.clock(java.time.LocalTime.of(15, 4, 9), true, true).equals("3:04:09 PM")
+                && dev.nexora.core.hud.HudRenderer.clock(java.time.LocalTime.of(7, 4), false, false).equals("07:04"));
+
+        var marker = n.modules.get("hit_marker");
+        marker.enabled = true;
+        ((Setting.Toggle) marker.setting("pop")).value = true;
+        var screen = new dev.nexora.core.fx.ScreenEffects(n);
+        for (String style : ((Setting.Choice) marker.setting("style")).options) {
+            ((Setting.Choice) marker.setting("style")).value = style;
+            screen.hit(1_000);
+            CoreTest.Rec rec = new CoreTest.Rec();
+            screen.render(rec, 640, 360, 1_050);
+            check("hit marker " + style, rec.rects >= 4);
+        }
+        marker.enabled = false;
+
+        WorldScene scene = new WorldScene(n, new WorldEffects(n));
+        var drift = n.modules.get("drift");
+        drift.enabled = true;
+        for (String shape : ((Setting.Choice) drift.setting("shape")).options) {
+            ((Setting.Choice) drift.setting("shape")).value = shape;
+            Sink s = new Sink(); scene.render(view(64), s);
+            check("drift " + shape, !s.vertices.isEmpty() && s.finite && facing(s));
+        }
+        drift.enabled = false;
+        // Every new slider at both ends keeps the picture inside the view range.
+        for (String id : new String[]{"sun_rays", "starfield", "shooting_stars", "fireflies"}) {
+            var m = n.modules.get(id);
+            m.enabled = true;
+            for (boolean high : new boolean[]{false, true}) {
+                for (var setting : m.settings)
+                    if (setting instanceof Setting.Slider) {
+                        Setting.Slider slider = (Setting.Slider) setting;
+                        slider.set(high ? slider.max : slider.min);
+                    }
+                WorldView at = view(64); at.timeOfDay = id.equals("sun_rays") ? 6000 : 18000;
+                Sink s = new Sink();
+                for (long tick = 900; s.vertices.isEmpty() && tick < 1500; tick += 5) { at.ticks = tick; scene.render(at, s); }
+                check(id + (high ? " at maximum" : " at minimum"), !s.vertices.isEmpty() && s.finite
+                        && s.vertices.stream().allMatch(p -> Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) < 8 * 16 * 1.4));
+            }
+            m.enabled = false;
+        }
+    }
+
+    private static boolean density(int wanted) {
+        for (int i = 0; i < 4000; i++) {
+            double d = dev.nexora.core.fx.WorldScene.mistDensity(i * 0.7, i * 0.31, 0, 0);
+            if (d < 0 || d > 1) return false;
+            if (wanted == 0 ? d == 0 : d > 0.9) return true;
+        }
+        return false;
     }
 
     private static boolean facing(Sink s) { return facing(s, 0, 0, 0); }

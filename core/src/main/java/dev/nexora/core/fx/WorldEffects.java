@@ -70,6 +70,22 @@ public final class WorldEffects {
     List<Burst> bursts() { return bursts; }
     List<Point> drops() { return drops; }
 
+    /** How many ticks a piece of the motion trail lasts. */
+    int trailLife() { return (int) Math.round(TRAIL_LIFE * nx.modules.get("motion_trail").num("length")); }
+
+    /** Some styles need longer on screen than others. */
+    private static int hitLife(String style) { return style.equals("Stars") || style.equals("Hearts") ? 16 : 10; }
+
+    private static int killLife(String style) {
+        switch (style) {
+            case "Fireworks": return 44;
+            case "Soul": return 36;
+            case "Vortex": return 30;
+            case "Lightning Strike": return 20;
+            default: return 24;
+        }
+    }
+
     /** True while something short-lived still needs drawing. */
     boolean busy() { return !circles.isEmpty() || !trail.isEmpty() || !bursts.isEmpty() || !drops.isEmpty(); }
 
@@ -98,7 +114,8 @@ public final class WorldEffects {
             Circle k = it.next();
             if (++k.age >= k.life) it.remove();
         }
-        for (Iterator<Point> it = trail.iterator(); it.hasNext(); ) if (++it.next().age > TRAIL_LIFE) it.remove();
+        int longest = trailLife();
+        for (Iterator<Point> it = trail.iterator(); it.hasNext(); ) if (++it.next().age > longest) it.remove();
         for (Iterator<Burst> it = bursts.iterator(); it.hasNext(); ) {
             Burst b = it.next();
             if (++b.age >= b.life) it.remove();
@@ -161,7 +178,8 @@ public final class WorldEffects {
     }
 
     public void hit(double x, double y, double z) {
-        if (on("hit_effects") != null) add(new Burst(Burst.HIT, x, y, z, 0, 10, ++seed));
+        Module sparks = on("hit_effects");
+        if (sparks != null) add(new Burst(Burst.HIT, x, y, z, 0, hitLife(sparks.pick("style")), ++seed));
         if (on("coin_hits") != null) add(new Burst(Burst.COIN_HIT, x, y, z, 0, 14, ++seed));
     }
 
@@ -185,7 +203,8 @@ public final class WorldEffects {
     }
 
     public void eliminated(double x, double y, double z) {
-        if (on("kill_effect") != null) add(new Burst(Burst.KILL, x, y, z, 0, 24, ++seed));
+        Module finish = on("kill_effect");
+        if (finish != null) add(new Burst(Burst.KILL, x, y, z, 0, killLife(finish.pick("style")), ++seed));
         if (on("coin_shower") != null) add(new Burst(Burst.COIN_SHOWER, x, y, z, 0, 34, ++seed));
         nx.larp.eliminated();
     }

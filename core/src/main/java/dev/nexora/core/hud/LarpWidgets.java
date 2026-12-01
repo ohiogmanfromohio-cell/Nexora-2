@@ -11,7 +11,7 @@ import java.util.List;
  * so these made-up numbers are not mistaken for real money.
  */
 final class LarpWidgets {
-    private static final int WHITE = 0xFFF0F2F8, MUTED = 0xFFB4B9CA, UP = 0xFF35D07F, DOWN = 0xFFFF5566;
+    private static final int MUTED = 0xFFB4B9CA, UP = 0xFF35D07F, DOWN = 0xFFFF5566;
 
     private LarpWidgets() { }
 
@@ -19,6 +19,7 @@ final class LarpWidgets {
         if (e.id.equals("hodl_timer")) return 40 + c.textWidth(held(nx), 9);
         if (e.id.equals("larp_wallet"))
             return Math.max(128, 16 + c.textWidth(Larp.coins(nx.larp.balance()) + " BTC", 11));
+        if (e.id.equals("larp_news")) return 170;
         return 128;
     }
 
@@ -26,6 +27,8 @@ final class LarpWidgets {
         if (e.id.equals("hodl_timer")) return 18;
         if (e.id.equals("larp_wallet")) return 32 + (e.on("value") || e.on("rank") ? 11 : 0);
         if (e.id.equals("larp_ticker")) return e.on("chart") ? 60 : 30;
+        if (e.id.equals("larp_news")) return 30;
+        if (e.id.equals("pizza_index")) return 41;
         return 38;
     }
 
@@ -39,9 +42,10 @@ final class LarpWidgets {
     }
 
     /** The panel behind the widget has already been drawn. */
-    static void draw(Canvas c, Nexora nx, HudElement e, float x, float y, float w, float h, float s, float a, int col) {
+    static void draw(Canvas c, Nexora nx, HudElement e, float x, float y, float w, float h, float s, float a, int col,
+                     long now) {
         Larp larp = nx.larp;
-        int white = Canvas.alpha(WHITE, a), muted = Canvas.alpha(MUTED, a);
+        int white = Canvas.alpha(e.text.resolve(nx.prefs.accentColor()), a), muted = Canvas.alpha(MUTED, a);
         float left = x + 7 * s, right = x + w - 7 * s;
         switch (e.id) {
             case "hodl_timer": {
@@ -70,6 +74,49 @@ final class LarpWidgets {
                 c.text(percent, right - c.textWidth(percent, 7.5f * s), y + 17 * s, 7.5f * s,
                         Canvas.alpha(change >= 0 ? UP : DOWN, a));
                 if (e.on("chart")) chart(c, larp.candles(), left, y + 29 * s, right - left, 26 * s, a);
+                break;
+            }
+            case "fear_greed": {
+                int mood = larp.mood();
+                header(c, "FEAR & GREED", "SIM", x, y, w, s, a, col);
+                c.text(Larp.moodName(mood), left, y + 16 * s, 8 * s, white);
+                String number = Integer.toString(mood);
+                c.text(number, right - c.textWidth(number, 9 * s), y + 15.5f * s, 9 * s, white);
+                float bar = right - left;
+                for (int i = 0; i < 24; i++) {
+                    float t = (i + 0.5f) / 24;
+                    int tone = t < 0.5f ? Canvas.mix(DOWN, 0xFFF2C94C, t * 2) : Canvas.mix(0xFFF2C94C, UP, t * 2 - 1);
+                    c.rect(left + bar * i / 24, y + 29 * s, bar / 24, 3 * s, Canvas.alpha(tone, a));
+                }
+                c.rect(left + (bar - 2 * s) * mood / 100f, y + 27 * s, 2 * s, 7 * s, white);
+                break;
+            }
+            case "halving": {
+                int blocks = larp.blocksToHalving();
+                header(c, "NEXT HALVING", "SIM", x, y, w, s, a, col);
+                c.text(blocks + " blocks", left, y + 16 * s, 9 * s, white);
+                String reward = "3.125 > 1.5625";
+                c.text(reward, right - c.textWidth(reward, 6 * s), y + 18 * s, 6 * s, muted);
+                c.rect(left, y + 30 * s, right - left, 2.5f * s, Canvas.alpha(0x44FFFFFF, a));
+                c.rect(left, y + 30 * s, (right - left) * (1 - blocks / (float) Larp.HALVING_CYCLE), 2.5f * s, Canvas.alpha(col, a));
+                break;
+            }
+            case "larp_news": {
+                header(c, "LARP NEWS", "SIM", x, y, w, s, a, col);
+                String news = Larp.headline(now);
+                float room = right - left, long_ = c.textWidth(news, 7.5f * s);
+                // Long headlines slide across once while they are up, pausing at each end.
+                float slide = long_ <= room ? 0
+                        : (long_ - room) * Math.max(0, Math.min(1, (Math.abs(now % 8_000) - 1_500) / 5_000f));
+                c.pushClip(left, y + 15 * s, room, 12 * s);
+                c.text(news, left - slide, y + 17 * s, 7.5f * s, white);
+                c.popClip();
+                break;
+            }
+            case "pizza_index": {
+                header(c, "PIZZA INDEX", "FAKE", x, y, w, s, a, col);
+                c.text(Larp.coins(Larp.pizzas(larp.balance())) + " pizzas", left, y + 16 * s, 9 * s, white);
+                c.text("at 10,000 BTC for 2 (2010)", left, y + 30 * s, 6 * s, muted);
                 break;
             }
             default: {

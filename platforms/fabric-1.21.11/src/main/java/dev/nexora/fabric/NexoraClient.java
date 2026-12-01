@@ -27,6 +27,8 @@ import net.minecraft.client.particle.DamageParticle;
 import net.minecraft.client.particle.ParticleFactory;
 import net.minecraft.client.particle.SpriteProvider;
 import net.minecraft.client.particle.SweepAttackParticle;
+import net.minecraft.entity.effect.StatusEffects;
+import org.joml.Vector4f;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.particle.SimpleParticleType;
 import java.util.function.Function;
@@ -42,6 +44,8 @@ import org.slf4j.LoggerFactory;
 /** Entry point: wires Fabric events to the Minecraft-independent core. */
 public final class NexoraClient implements ClientModInitializer {
     private static final Logger LOG = LoggerFactory.getLogger("NEXORA");
+
+    private static Nexora fogRules;
 
     private Nexora nx;
     private McCanvas canvas;
@@ -86,6 +90,26 @@ public final class NexoraClient implements ClientModInitializer {
         });
     }
 
+    /**
+     * Custom Fog, called by the fog mixin. Changes the colour in place and the {start, end} range, and
+     * returns false to leave the game's fog exactly as it is. Water, lava, powder snow, blindness and
+     * darkness are always left alone.
+     */
+    public static boolean fog(Vector4f color, float[] range) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (fogRules == null || mc.player == null || mc.world == null || !fogRules.fog.active()) return false;
+        String inside = mc.gameRenderer.getCamera().getSubmersionType().name();
+        if (inside.equals("WATER") || inside.equals("LAVA") || inside.equals("POWDER_SNOW")) return false;
+        if (mc.player.hasStatusEffect(StatusEffects.BLINDNESS) || mc.player.hasStatusEffect(StatusEffects.DARKNESS))
+            return false;
+        float[] tinted = fogRules.fog.color(color.x, color.y, color.z, McPlatform.ambientAtPlayer());
+        color.set(tinted[0], tinted[1], tinted[2], color.w);
+        float end = range[1];
+        range[1] = fogRules.fog.end(end);
+        range[0] = fogRules.fog.start(range[0], end);
+        return true;
+    }
+
     /** Puts NEXORA in front of a vanilla particle; the original is still made whenever NEXORA declines. */
     private void wrap(SimpleParticleType type, Function<SpriteProvider, ParticleFactory<SimpleParticleType>> vanilla,
                       WorldEffects.Vanilla kind) {
@@ -99,6 +123,7 @@ public final class NexoraClient implements ClientModInitializer {
 
     private void start(MinecraftClient mc) {
         nx = new Nexora(new McPlatform(input), FabricLoader.getInstance().getConfigDir().resolve("nexora"), LOG::warn);
+        fogRules = nx;
         canvas = new McCanvas();
         hud = new HudRenderer(nx);
         screenFx = new ScreenEffects(nx);

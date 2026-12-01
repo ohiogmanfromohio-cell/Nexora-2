@@ -43,6 +43,9 @@ final class McWorld extends WorldView implements WorldSink {
         consumers = context.consumers();
         if (consumers == null) return;
 
+        yaw = mc.player.getYaw();
+        pitch = mc.player.getPitch();
+        bodyYaw = mc.player.lastBodyYaw + (mc.player.bodyYaw - mc.player.lastBodyYaw) * partial;
         bodyVisible = !mc.player.isSpectator() && !mc.player.isInvisible();
         // Core coordinates are relative to the eyes; the renderer's origin is the camera.
         Vec3d camera = context.worldState().cameraRenderState.pos;

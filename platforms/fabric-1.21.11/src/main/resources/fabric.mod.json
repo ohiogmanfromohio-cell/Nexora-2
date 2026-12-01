@@ -8,6 +8,7 @@
   "license": "All-Rights-Reserved",
   "environment": "client",
   "accessWidener": "nexora.accesswidener",
+  "mixins": ["nexora.mixins.json"],
   "icon": "assets/nexora/icon.png",
   "entrypoints": { "client": ["dev.nexora.fabric.NexoraClient"] },
   "depends": {

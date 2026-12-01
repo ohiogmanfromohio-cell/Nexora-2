@@ -21,6 +21,12 @@ import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.particle.EntityCrit2FX;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.particle.IParticleFactory;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.potion.Potion;
+import net.minecraftforge.client.event.EntityViewRenderEvent;
+import org.lwjgl.opengl.GL11;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
@@ -45,7 +51,7 @@ import org.lwjgl.input.Keyboard;
  * Forge 1.8.9 entry point: wires events to the shared core. The only event ever cancelled is the
  * drawing of the vanilla crosshair, while a custom one replaces it.
  */
-@Mod(modid = "nexora", name = "NEXORA", version = "0.5.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = "nexora", name = "NEXORA", version = "0.6.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class NexoraForge {
     private static final Logger LOG = LogManager.getLogger("NEXORA");
 
@@ -128,6 +134,32 @@ public final class NexoraForge {
     }
 
     private float baseUnit() { return Math.max(1.25f, mc.displayHeight / 540f); }
+
+    /** Water, lava and blindness fog are always left exactly as the game made them. */
+    private boolean customFog(Block block, Entity viewer) {
+        if (!nx.fog.active() || mc.theWorld == null) return false;
+        if (block.getMaterial() == Material.water || block.getMaterial() == Material.lava) return false;
+        return !(viewer instanceof EntityLivingBase && ((EntityLivingBase) viewer).isPotionActive(Potion.blindness));
+    }
+
+    /** Custom Fog's distance. The game has just set its own, which can only be brought closer. */
+    @SubscribeEvent
+    public void onFogDistance(EntityViewRenderEvent.RenderFogEvent event) {
+        // Mode -1 is the sky pass, which keeps the game's own distances.
+        if (event.fogMode < 0 || !customFog(event.block, event.entity)) return;
+        float start = GL11.glGetFloat(GL11.GL_FOG_START), end = GL11.glGetFloat(GL11.GL_FOG_END);
+        GlStateManager.setFogStart(nx.fog.start(start, end));
+        GlStateManager.setFogEnd(nx.fog.end(end));
+    }
+
+    @SubscribeEvent
+    public void onFogColor(EntityViewRenderEvent.FogColors event) {
+        if (!customFog(event.block, event.entity)) return;
+        float[] tinted = nx.fog.color(event.red, event.green, event.blue, platform.ambient());
+        event.red = tinted[0];
+        event.green = tinted[1];
+        event.blue = tinted[2];
+    }
 
     @SubscribeEvent
     public void onKey(InputEvent.KeyInputEvent event) {

@@ -60,6 +60,9 @@ public final class Lang {
         put("Pretend only: no real money, market or mining", "Solo de mentira: sin dinero, mercado ni minería reales",
                 "Всё понарошку: без настоящих денег, рынка и майнинга");
         put("Low", "Mín.", "Мин."); put("Average", "Media", "Среднее"); put("High", "Máx.", "Макс."); put("Connection", "Conexión", "Подключение");
+        put("Not working: the game's fog hook did not connect", "No funciona: no se conectó el enganche de niebla",
+                "Не работает: хук тумана не подключился");
+        put("Rainbow", "Arcoíris", "Радуга");
         put("Elimination bonus", "Bono por eliminación", "Бонус за победу"); put("Surprise pay day", "Pago sorpresa", "Внезапная выплата");
         put("Pretend block mined", "Bloque de mentira minado", "Добыт понарошку блок");
     }

@@ -13,7 +13,7 @@ import java.util.Random;
  * shows these numbers labels them as fake or simulated.
  */
 public final class Larp {
-    public static final int CANDLES = 32, TICKS_PER_CANDLE = 6, TICK_MS = 500, POPUP_MS = 3200, MAX_POPUPS = 3;
+    public static final int HALVING_CYCLE = 2_100, CANDLES = 32, TICKS_PER_CANDLE = 6, TICK_MS = 500, POPUP_MS = 3200, MAX_POPUPS = 3;
     private static final double BASE_PRICE = 64_000, BLOCK_REWARD = 0.003125;
 
     public static final class Candle {
@@ -24,9 +24,13 @@ public final class Larp {
 
     public static final class Popup {
         public final double amount;
+        /** A market alert has a headline instead of an amount. */
+        public final String headline;
         public final String reason;
         public final long at;
-        Popup(double amount, String reason, long at) { this.amount = amount; this.reason = reason; this.at = at; }
+        Popup(double amount, String headline, String reason, long at) {
+            this.amount = amount; this.headline = headline; this.reason = reason; this.at = at;
+        }
     }
 
     private final Nexora nx;
@@ -35,7 +39,7 @@ public final class Larp {
     private final List<Popup> popups = new ArrayList<>();
     private double price = BASE_PRICE, earned, blockProgress;
     private int ticks, blocks, pendingKills;
-    private long last = -1, owed, sincePayday;
+    private long last = -1, owed, sincePayday, passed, quiet = 10_000;
 
     public Larp(Nexora nx) { this(nx, new Random()); }
 
@@ -65,9 +69,11 @@ public final class Larp {
             }
         } else sincePayday = 0;
         owed += elapsed;
+        passed += elapsed;
         for (; owed >= TICK_MS; owed -= TICK_MS) {
             trade();
             mine(nowMs);
+            alert(nowMs);
         }
     }
 
@@ -100,9 +106,57 @@ public final class Larp {
     }
 
     private void popup(double amount, String reason, long nowMs) {
-        popups.add(new Popup(amount, reason, nowMs));
+        add(new Popup(amount, null, reason, nowMs));
+    }
+
+    private void add(Popup popup) {
+        popups.add(popup);
         if (popups.size() > MAX_POPUPS) popups.remove(0);
     }
+
+    /** Shouts when the made-up price jumps or drops, at most once every half minute. */
+    private void alert(long nowMs) {
+        Module payday = nx.modules.get("pay_day");
+        if (quiet > 0) { quiet -= TICK_MS; return; }
+        if (!payday.enabled || !payday.on("alerts")) return;
+        double move = momentum();
+        if (Math.abs(move) < 1.2) return;
+        add(new Popup(0, move > 0 ? "TO THE MOON" : "REKT",
+                move > 0 ? "The fake price is pumping" : "The fake price is dumping", nowMs));
+        quiet = 30_000;
+    }
+
+    /** Percent change over the last few candles. */
+    public double momentum() { return (price / candles.get(Math.max(0, candles.size() - 7)).open - 1) * 100; }
+
+    /** A made-up mood from 0 (extreme fear) to 100 (extreme greed), led by the pretend price. */
+    public int mood() {
+        return (int) Math.round(Math.max(0, Math.min(100, 50 + momentum() * 22 + change() * 6)));
+    }
+
+    public static String moodName(int mood) {
+        return mood < 25 ? "Extreme Fear" : mood < 45 ? "Fear" : mood <= 55 ? "Neutral" : mood <= 75 ? "Greed" : "Extreme Greed";
+    }
+
+    /** Pretend blocks left until the pretend reward halves; one passes every few seconds of play. */
+    public int blocksToHalving() { return HALVING_CYCLE - (int) (passed / 8_000 % HALVING_CYCLE); }
+
+    /** In May 2010, 10,000 BTC famously paid for two pizzas. */
+    public static double pizzas(double bitcoin) { return bitcoin / 5_000; }
+
+    private static final String[] HEADLINES = {
+        "Villager now accepts BTC, still wants 32 emeralds",
+        "Creeper blows up cold wallet, owner says it was never warm",
+        "Local pig discovers diamond hands, has no hands",
+        "Enderman steals one block from blockchain",
+        "Steve buys the dip, falls into the dip",
+        "Skeleton HODLs so long only bones remain",
+        "Wandering trader launches coin, wanders off",
+        "Miner digs straight down, calls it a strategy",
+    };
+
+    /** The same silly headline for eight seconds, then the next. */
+    public static String headline(long nowMs) { return HEADLINES[(int) (Math.abs(nowMs / 8_000) % HEADLINES.length)]; }
 
     /** A target the player hit was eliminated. */
     public void eliminated() {

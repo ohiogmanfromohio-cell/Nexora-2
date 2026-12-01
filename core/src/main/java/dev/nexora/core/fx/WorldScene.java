@@ -15,7 +15,10 @@ public final class WorldScene {
     private final Weather weather;
     private final BodyEffects body;
     private final Coins coins;
-    private final Module sky, rays, mist, circles, drift;
+    private final Auroras auroras;
+    private final Atmosphere atmosphere;
+    private final LarpSky larpSky;
+    private final Module rays, circles, drift;
     private double ground = Double.NaN, lastTime;
     private double time;
     private WorldView view;
@@ -25,7 +28,10 @@ public final class WorldScene {
         weather = new Weather(nx, q);
         body = new BodyEffects(nx, effects, q);
         coins = new Coins(nx, effects, q);
-        sky = nx.modules.get("sky"); rays = nx.modules.get("sun_rays"); mist = nx.modules.get("mist");
+        auroras = new Auroras(nx, q);
+        atmosphere = new Atmosphere(nx, q);
+        larpSky = new LarpSky(nx, q);
+        rays = nx.modules.get("sun_rays");
         circles = nx.modules.get("jump_circles"); drift = nx.modules.get("drift");
     }
 
@@ -36,7 +42,9 @@ public final class WorldScene {
         return effects.busy();
     }
     private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins",
-            "coin_crown", "coin_rain", "candles"};
+            "coin_crown", "coin_rain", "candles",
+            "aurora_pillars", "aurora_corona", "starfield", "shooting_stars", "fireflies", "petals", "btc_moon", "laser_eyes",
+            "wings"};
 
     /** Quads emitted by the last render call. */
     public int quads() { return q.count; }
@@ -57,12 +65,16 @@ public final class WorldScene {
         }
         out.begin(WorldSink.COLOR);
         // Far to near, so blending stacks correctly.
-        if (sky.enabled) sky();
+        atmosphere.sky(v, time);
+        auroras.render(v, time);
+        larpSky.moon(v, time);
         if (rays.enabled) rays();
-        if (mist.enabled) mist();
+        if (atmosphere.mist.enabled) atmosphere.mist(v, time, ground);
         if (circles.enabled) circles();
         if (drift.enabled) drift();
+        atmosphere.close(v, time, ground);
         body.render(v, time);
+        larpSky.lasers(v, time);
         coins.chart(v, time);
         if (anyCoins) coins.light(v, time);
         out.end();
@@ -80,73 +92,13 @@ public final class WorldScene {
     private int rgb(Module m, String setting) { return m.color(setting, nx.prefs.accentColor()) & 0xFFFFFF; }
 
     /** Distance that stays inside the view range on both supported versions. */
-    private double skyRadius() { return Math.max(48, view.renderChunks * 16 * 1.3); }
-
-    // ---------------------------------------------------------------- sky
-
-    private void sky() {
-        int low, high;
-        String preset = sky.pick("preset");
-        if (preset.equals("Dusk")) { low = 0xFF7A59; high = 0x7B4DFF; }
-        else if (preset.equals("Nebula")) { low = 0xB45CFF; high = 0x2E6BFF; }
-        else if (preset.equals("Custom")) { low = rgb(sky, "color"); high = mix(low, 0x101A40, 0.5); }
-        else { low = 0x35F2A6; high = 0x4D6DFF; }
-        double day = SkyMath.dayFactor(SkyMath.celestialAngle(view.timeOfDay, view.partial));
-        // Aurora is strongest at night and still visible, but fainter, by day.
-        double strength = sky.num("intensity") * (1.15 - 0.6 * (day - 0.2) / 0.8);
-        double speed = sky.num("speed"), radius = skyRadius();
-
-        for (int band = 0; band < 6; band++) {
-            double e0 = Math.toRadians(8 + band * 13.6), e1 = Math.toRadians(8 + (band + 1) * 13.6);
-            int c0 = argb(high, strength * 0.13 * band / 6), c1 = argb(high, strength * 0.13 * (band + 1) / 6);
-            for (int i = 0; i < 24; i++) {
-                double a0 = i * TAU / 24, a1 = (i + 1) * TAU / 24;
-                dome(a0, e0, radius * 1.02, c0); dome(a1, e0, radius * 1.02, c0);
-                dome(a1, e1, radius * 1.02, c1); dome(a0, e1, radius * 1.02, c1);
-            }
-        }
-
-        int segments = 96;
-        double[] elevation = {26, 39, 52};
-        for (int ribbon = 0; ribbon < 3; ribbon++) {
-            double[] previous = curtain(0, ribbon, elevation[ribbon], speed);
-            for (int i = 1; i <= segments; i++) {
-                double a0 = (i - 1) * TAU / segments, a1 = i * TAU / segments;
-                double[] next = curtain(a1, ribbon, elevation[ribbon], speed);
-                int body0 = mix(low, high, 0.5 + 0.5 * Math.sin(a0 * 2 + time * speed * 0.15 + ribbon));
-                int body1 = mix(low, high, 0.5 + 0.5 * Math.sin(a1 * 2 + time * speed * 0.15 + ribbon));
-                double bright0 = strength * 0.75 * previous[2], bright1 = strength * 0.75 * next[2];
-                // Soft lower hem.
-                strip(a0, a1, previous[0] - 2.5, next[0] - 2.5, previous[0], next[0], radius,
-                        argb(low, 0), argb(low, 0), argb(low, bright1), argb(low, bright0));
-                // Long fading tail towards the zenith.
-                strip(a0, a1, previous[0], next[0], previous[0] + previous[1], next[0] + next[1], radius,
-                        argb(low, bright0), argb(low, bright1), argb(body1, 0), argb(body0, 0));
-                previous = next;
-            }
-        }
+    private double skyRadius() { return skyRadius(view); }
+    /** How thick the mist is above a point in the world, from 0 to 1. */
+    public static double mistDensity(double x, double z, double drift, int layer) {
+        return Atmosphere.density(x, z, drift, layer);
     }
 
-    /** {lower edge in degrees, height in degrees, brightness 0..1} at one compass angle. */
-    private double[] curtain(double a, int ribbon, double base, double speed) {
-        double t = time * speed;
-        double lower = base + 6 * Math.sin(3 * a + t * 0.12 + ribbon * 2) + 3 * Math.sin(7 * a - t * 0.2 + ribbon);
-        double height = 15 + 6 * Math.sin(5 * a + t * 0.25 + ribbon);
-        double patch = 0.5 + 0.55 * Math.sin(a * (ribbon + 2) + t * 0.07 + ribbon * 1.7);
-        double fold = 0.72 + 0.28 * Math.sin(23 * a + t * 0.9 + 3 * Math.sin(4 * a - t * 0.1));
-        return new double[]{lower, height, Math.max(0, Math.min(1, patch)) * fold};
-    }
-
-    private void strip(double a0, double a1, double low0, double low1, double high0, double high1, double radius,
-                       int c00, int c10, int c11, int c01) {
-        dome(a0, Math.toRadians(low0), radius, c00); dome(a1, Math.toRadians(low1), radius, c10);
-        dome(a1, Math.toRadians(high1), radius, c11); dome(a0, Math.toRadians(high0), radius, c01);
-    }
-
-    private void dome(double azimuth, double elevation, double radius, int color) {
-        double flat = Math.cos(elevation) * radius;
-        q.corner(Math.cos(azimuth) * flat, Math.sin(elevation) * radius, Math.sin(azimuth) * flat, color);
-    }
+    static double skyRadius(WorldView v) { return Math.max(48, v.renderChunks * 16 * 1.3); }
 
     // ---------------------------------------------------------------- sun beams
 
@@ -167,9 +119,12 @@ public final class WorldScene {
             q.corner(sx + vx * Math.sin(b) * r, sy + vy * Math.sin(b) * r, Math.cos(b) * r, argb(color, 0));
             q.corner(sx + vx * Math.sin(a) * r, sy + vy * Math.sin(a) * r, Math.cos(a) * r, argb(color, 0));
         }
-        for (int i = 0; i < 11; i++) {
-            double a = i * TAU / 11 + time * 0.015 + 0.18 * Math.sin(i * 2.7);
-            double length = d * (0.38 + 0.17 * Math.sin(time * 0.33 + i * 2.1));
+        int beams = (int) rays.num("count");
+        double stretch = rays.num("reach"), spun = time * rays.num("spin");
+        for (int i = 0; i < beams; i++) {
+            double a = i * TAU / beams + spun * 0.015 + 0.18 * Math.sin(i * 2.7);
+            // Capped so long beams stay inside the view range.
+            double length = d * Math.min(0.61, (0.38 + 0.17 * Math.sin(spun * 0.33 + i * 2.1)) * stretch);
             double wide = d * (0.028 + 0.012 * Math.sin(i * 5.3));
             double ux = vx * Math.sin(a), uy = vy * Math.sin(a), uz = Math.cos(a);
             double px = vx * Math.cos(a), py = vy * Math.cos(a), pz = -Math.sin(a);
@@ -182,41 +137,11 @@ public final class WorldScene {
         }
     }
 
-    // ---------------------------------------------------------------- mist
-
-    private void mist() {
-        double strength = mist.num("intensity"), height = mist.num("blocks");
-        int light = rgb(mist, "haze_color");
-        int color = mix(0, light, 0.3 + 0.7 * view.ambient);
-        double base = ground - view.y;
-        double[] radii = {27, 17, 9};
-        for (int layer = 0; layer < 3; layer++) {
-            double radius = radii[layer];
-            int segments = 40;
-            for (int i = 0; i < segments; i++) {
-                double a0 = i * TAU / segments, a1 = (i + 1) * TAU / segments;
-                double h0 = haze(a0, layer), h1 = haze(a1, layer);
-                double p0 = strength * 0.3 * (0.6 + 0.4 * h0), p1 = strength * 0.3 * (0.6 + 0.4 * h1);
-                double x0 = Math.cos(a0) * radius, z0 = Math.sin(a0) * radius;
-                double x1 = Math.cos(a1) * radius, z1 = Math.sin(a1) * radius;
-                double mid = base + height * 0.35, top0 = base + height * (0.75 + 0.35 * h0), top1 = base + height * (0.75 + 0.35 * h1);
-                q.corner(x0, base - 1, z0, argb(color, p0)); q.corner(x1, base - 1, z1, argb(color, p1));
-                q.corner(x1, mid, z1, argb(color, p1 * 0.7)); q.corner(x0, mid, z0, argb(color, p0 * 0.7));
-                q.corner(x0, mid, z0, argb(color, p0 * 0.7)); q.corner(x1, mid, z1, argb(color, p1 * 0.7));
-                q.corner(x1, top1, z1, argb(color, 0)); q.corner(x0, top0, z0, argb(color, 0));
-            }
-        }
-    }
-
-    private double haze(double a, int layer) {
-        return 0.5 * Math.sin(a * 3 + time * 0.14 + layer * 2.1) + 0.5 * Math.sin(a * 7 - time * 0.09 + layer);
-    }
-
     // ---------------------------------------------------------------- jump circles
 
     private void circles() {
         double size = circles.num("size");
-        int color = rgb(circles, "color");
+        int color = rgb(circles, "color"), second = circles.on("two_tone") ? rgb(circles, "color2") : color;
         String style = circles.pick("style");
         for (WorldEffects.Circle k : effects.circles()) {
             double t = Math.min(1, (k.age + view.partial) / k.life);
@@ -224,13 +149,55 @@ public final class WorldScene {
             double x = k.x - view.x, y = k.y - view.y, z = k.z - view.z;
             if (style.equals("Double")) {
                 q.ring(x, y, z, r, 0.1, 0, TAU, color, fade);
-                q.ring(x, y, z, r * 0.6, 0.07, 0, TAU, color, fade * 0.7);
+                q.ring(x, y, z, r * 0.6, 0.07, 0, TAU, second, fade * 0.7);
             } else if (style.equals("Ripple")) {
                 for (int i = 0; i < 3; i++)
-                    if (r - i * 0.3 > 0.1) q.ring(x, y, z, r - i * 0.3, 0.07, 0, TAU, color, fade * (1 - i * 0.28));
+                    if (r - i * 0.3 > 0.1)
+                        q.ring(x, y, z, r - i * 0.3, 0.07, 0, TAU, i % 2 == 0 ? color : second, fade * (1 - i * 0.28));
             } else if (style.equals("Arcs")) {
-                for (int i = 0; i < 3; i++) q.ring(x, y, z, r, 0.13, t * 3 + i * TAU / 3, Math.PI / 2.4, color, fade);
+                for (int i = 0; i < 3; i++)
+                    q.ring(x, y, z, r, 0.13, t * 3 + i * TAU / 3, Math.PI / 2.4, i % 2 == 0 ? color : second, fade);
+            } else if (style.equals("Hexagon")) {
+                polygon(x, y, z, r, 6, 1, t * 1.6, color, fade);
+                polygon(x, y, z, r * 0.68, 6, 1, -t * 2.4, second, fade * 0.8);
+            } else if (style.equals("Star")) {
+                polygon(x, y, z, r, 5, 2, t * 1.8, color, fade);
+                q.ring(x, y, z, r * 1.04, 0.06, 0, TAU, second, fade * 0.8);
+            } else if (style.equals("Rune")) {
+                // Two triangles inside two circles, with marks turning between them.
+                q.ring(x, y, z, r, 0.05, 0, TAU, color, fade);
+                q.ring(x, y, z, r * 0.74, 0.04, 0, TAU, color, fade * 0.85);
+                polygon(x, y, z, r * 0.74, 3, 1, t * 1.4, second, fade);
+                polygon(x, y, z, r * 0.74, 3, 1, t * 1.4 + Math.PI / 3, second, fade);
+                for (int i = 0; i < 12; i++) {
+                    double a = i * TAU / 12 - t * 1.8, wide = i % 3 == 0 ? 0.034 : 0.018;
+                    q.beam(x + Math.cos(a) * r * 0.8, y, z + Math.sin(a) * r * 0.8,
+                            x + Math.cos(a) * r * 0.93, y, z + Math.sin(a) * r * 0.93, wide, wide,
+                            argb(color, fade), argb(color, fade));
+                }
+            } else if (style.equals("Shockwave")) {
+                // A low wall of light that races outwards.
+                double tall = 0.55 * (1 - t);
+                for (int i = 0; i < 48; i++) {
+                    double a = i * TAU / 48, b = (i + 1) * TAU / 48;
+                    double ax = x + Math.cos(a) * r, az = z + Math.sin(a) * r, bx = x + Math.cos(b) * r,
+                            bz = z + Math.sin(b) * r;
+                    q.corner(ax, y, az, argb(color, fade * 0.8)); q.corner(bx, y, bz, argb(color, fade * 0.8));
+                    q.corner(bx, y + tall, bz, argb(second, 0)); q.corner(ax, y + tall, az, argb(second, 0));
+                }
+                q.ring(x, y, z, r, 0.2, 0, TAU, color, fade);
             } else q.ring(x, y, z, r, 0.14, 0, TAU, color, fade);
+        }
+    }
+
+    /** A glowing outline on the ground; skip 2 over five corners draws a star. */
+    private void polygon(double x, double y, double z, double r, int corners, int skip, double turn, int color, double fade) {
+        for (int i = 0; i < corners; i++) {
+            double a = turn + i * TAU / corners, b = turn + (i + skip) * TAU / corners;
+            double ax = x + Math.cos(a) * r, az = z + Math.sin(a) * r, bx = x + Math.cos(b) * r, bz = z + Math.sin(b) * r;
+            q.beam(ax, y, az, bx, y, bz, 0.07, 0.07, argb(color, fade * 0.22), argb(color, fade * 0.22));
+            q.beam(ax, y, az, bx, y, bz, 0.022, 0.022, argb(mix(color, 0xFFFFFF, 0.3), fade),
+                    argb(mix(color, 0xFFFFFF, 0.3), fade));
         }
     }
 
@@ -247,30 +214,62 @@ public final class WorldScene {
         int count = (int) drift.num("amount") * (motes ? 8 : 1);
         double radius = drift.num("radius");
         int color = rgb(drift, "color");
+        double clock = time * drift.num("speed");
+        boolean flat = shape.equals("Stars") || shape.equals("Hearts"), crystals = shape.equals("Crystals");
         for (int i = 0; i < count; i++) {
             // Each shape has a home in the world and wraps to the far side when left behind.
-            double ox = wrap(hash(i, 1) * radius * 2 + Math.sin(time * 0.11 + i) * 0.6 - view.x, radius * 2);
-            double oz = wrap(hash(i, 2) * radius * 2 + Math.cos(time * 0.09 + i * 1.7) * 0.6 - view.z, radius * 2);
-            double oy = ground - view.y + 0.8 + hash(i, 3) * 3.4 + Math.sin(time * 0.6 + i * 2.3) * 0.25;
+            double ox = wrap(hash(i, 1) * radius * 2 + Math.sin(clock * 0.11 + i) * 0.6 - view.x, radius * 2);
+            double oz = wrap(hash(i, 2) * radius * 2 + Math.cos(clock * 0.09 + i * 1.7) * 0.6 - view.z, radius * 2);
+            double oy = ground - view.y + 0.8 + hash(i, 3) * 3.4 + Math.sin(clock * 0.6 + i * 2.3) * 0.25;
             double edge = (radius - Math.max(Math.abs(ox), Math.abs(oz))) / (radius * 0.25);
             double near = Math.sqrt(ox * ox + oy * oy + oz * oz) - 1.2;
             double fade = Math.max(0, Math.min(1, Math.min(edge, near)));
             if (fade <= 0) continue;
             if (motes) {
-                double pulse = 0.6 + 0.4 * Math.sin(time * 1.6 + i * 3.1);
+                double pulse = 0.6 + 0.4 * Math.sin(clock * 1.6 + i * 3.1);
                 q.glow(ox, oy, oz, 0.14, argb(color, fade * pulse * 0.4));
                 q.glow(ox, oy, oz, 0.035, argb(color, fade * pulse));
                 continue;
             }
+            if (flat) {
+                // Charms swing gently from side to side rather than spinning flat.
+                boolean heart = shape.equals("Hearts");
+                double swing = heart ? 0.3 * Math.sin(clock * 1.3 + i) : clock * 0.7 + i;
+                q.charm(ox, oy, oz, heart ? Quads.HEART : Quads.STAR, 0.17 + 0.09 * hash(i, 5), swing, color, fade * 0.9);
+                continue;
+            }
+            if (crystals) {
+                crystal(ox, oy, oz, 0.12 + 0.1 * hash(i, 5), clock * (0.6 + hash(i, 4) * 0.5) + i, color, fade);
+                continue;
+            }
             boolean cube = shape.equals("Cubes") || (shape.equals("Mixed") && i % 2 == 0);
             double[][] points = cube ? CUBE : OCT;
-            double spin = time * (0.5 + hash(i, 4) * 0.4) + i, cos = Math.cos(spin), sin = Math.sin(spin), scale = 0.2;
+            double spin = clock * (0.5 + hash(i, 4) * 0.4) + i, cos = Math.cos(spin), sin = Math.sin(spin), scale = 0.2;
             for (int[] edgePair : cube ? CUBE_E : OCT_E) {
                 double[] a = points[edgePair[0]], b = points[edgePair[1]];
                 double ax = ox + (a[0] * cos - a[2] * sin) * scale, ay = oy + a[1] * scale, az = oz + (a[0] * sin + a[2] * cos) * scale;
                 double bx = ox + (b[0] * cos - b[2] * sin) * scale, by = oy + b[1] * scale, bz = oz + (b[0] * sin + b[2] * cos) * scale;
                 q.beam(ax, ay, az, bx, by, bz, 0.035, 0.035, argb(color, fade * 0.16), argb(color, fade * 0.16));
                 q.beam(ax, ay, az, bx, by, bz, 0.01, 0.01, argb(color, fade * 0.85), argb(color, fade * 0.85));
+            }
+        }
+    }
+
+    /** A six-sided gem with see-through faces that catch the light as it turns. */
+    private void crystal(double x, double y, double z, double size, double spin, int color, double fade) {
+        q.glow(x, y, z, size * 2.6, argb(color, fade * 0.25));
+        for (int i = 0; i < 6; i++) {
+            double a = spin + i * TAU / 6, b = spin + (i + 1) * TAU / 6;
+            double ax = x + Math.cos(a) * size, az = z + Math.sin(a) * size;
+            double bx = x + Math.cos(b) * size, bz = z + Math.sin(b) * size;
+            double shine = 0.5 + 0.5 * Math.sin(a * 2 + 0.7);
+            int face = argb(mix(color, 0xFFFFFF, shine * 0.55), fade * (0.35 + 0.3 * shine));
+            for (int end = -1; end <= 1; end += 2) {
+                double tip = y + end * size * 2.1;
+                q.corner(ax, y, az, face); q.corner(bx, y, bz, face);
+                q.corner(x, tip, z, argb(color, fade * 0.8)); q.corner(x, tip, z, argb(color, fade * 0.8));
+                q.beam(ax, y, az, x, tip, z, 0.006, 0.006, argb(mix(color, 0xFFFFFF, 0.6), fade),
+                        argb(mix(color, 0xFFFFFF, 0.6), fade));
             }
         }
     }

@@ -253,31 +253,81 @@ final class BodyEffects {
 
     // ---------------------------------------------------------------- wings
 
-    /** Only seen from outside your head, and only while you are upright (not swimming, gliding or asleep). */
+    /** Only seen from outside your head, while you are upright or gliding (not swimming or asleep). */
     private boolean wingsVisible() {
         double cx = view.cameraX, cy = view.cameraY, cz = view.cameraZ;
-        return view.bodyVisible && cx * cx + cy * cy + cz * cz > 1 && view.y - view.feetY > 1.1;
+        return view.bodyVisible && cx * cx + cy * cy + cz * cz > 1
+                && (view.glide > 0 || view.y - view.feetY > 1.1);
     }
 
-    /** Axes of the wing being drawn: sideways and backwards from the body, plus the side's sign. */
-    private double wingRightX, wingRightZ, wingBackX, wingBackZ, wingSide, wingFold, wingSize;
+    /** Axes of the wing being drawn: across, up and out of the back, plus the side's sign. */
+    private double wingRightX, wingRightZ, wingUpX, wingUpY, wingUpZ, wingBackX, wingBackY, wingBackZ;
+    /** Where the wings join the body, relative to the eyes. */
+    private double rootX, rootY, rootZ;
+    private double wingSide, wingFold, wingSize;
 
-    private void wings() {
+    /** Builds the frame the wings hang from. Gliding tips the whole body forward around the feet. */
+    private void wingFrame() {
         double turn = Math.toRadians(view.bodyYaw);
         wingRightX = -Math.cos(turn); wingRightZ = -Math.sin(turn);
-        wingBackX = Math.sin(turn); wingBackZ = -Math.cos(turn);
+        double backX = Math.sin(turn), backZ = -Math.cos(turn);
+        // The same lean the game gives the player model while gliding.
+        double lean = Math.toRadians(view.glide * (-90 - view.pitch));
+        double c = Math.cos(lean), s = Math.sin(lean);
+        wingUpX = s * backX; wingUpY = c; wingUpZ = s * backZ;
+        wingBackX = c * backX; wingBackY = -s; wingBackZ = c * backZ;
+        // Upright, the joint follows the eyes down when sneaking. Gliding moves the eyes, so use the usual height.
+        double height = (view.glide > 0 ? 1.2 : view.y - view.feetY - 0.42) + wings.num("lift");
+        rootX = wingUpX * height; rootY = view.feetY - view.y + wingUpY * height; rootZ = wingUpZ * height;
+    }
+
+    /** A wing's colour: the style's own until the player picks one. */
+    private int wingColor(String id, int natural) {
+        dev.nexora.core.Setting.Tint tint = (dev.nexora.core.Setting.Tint) wings.setting(id);
+        return natural >= 0 && tint.untouched() ? natural : tint.resolve(nx.prefs.accentColor()) & 0xFFFFFF;
+    }
+
+    private void wings() {
+        wingFrame();
+        nx.wingsDrawn = true;
         wingSize = wings.num("size");
         String style = wings.pick("style");
         double speed = wings.num("speed");
-        double beat = style.equals("Fairy") ? Math.sin(time * 7 * speed) * 0.22 : Math.sin(time * 2.4 * speed) * 0.24;
-        wingFold = 0.5 + beat;
-        int color = rgb(wings), tip = wings.color("color2", nx.prefs.accentColor()) & 0xFFFFFF;
+        double rate = style.equals("Fairy") ? 7 : style.equals("Butterfly") ? 3.6 : 2.4;
+        double reach = style.equals("Butterfly") ? 0.34 : style.equals("Mecha") || style.equals("Crystal") ? 0.1
+                : style.equals("Fairy") ? 0.22 : 0.24;
+        double beat = Math.sin(time * rate * speed) * reach;
+        double standing = 0.9 - 0.8 * wings.num("spread") + beat;
+        // In flight they open out and the beat calms down.
+        wingFold = standing + (0.14 + beat * 0.3 - standing) * view.glide;
+        int[] natural = natural(style);
+        int color = wingColor("color", natural[0]), tip = wingColor("color2", natural[1]);
+        double alpha = q.near(rootX + wingBackX * 0.4, rootY + wingBackY * 0.4, rootZ + wingBackZ * 0.4);
         for (int side = -1; side <= 1; side += 2) {
             wingSide = side;
-            if (style.equals("Dragon")) dragon(color, tip);
-            else if (style.equals("Fairy")) fairy(color, tip);
-            else angel(color, tip);
+            if (style.equals("Dragon")) dragon(color, tip, alpha);
+            else if (style.equals("Fairy")) fairy(color, tip, alpha);
+            else if (style.equals("Butterfly")) butterfly(color, tip, alpha);
+            else if (style.equals("Demon")) demon(color, tip, alpha);
+            else if (style.equals("Phoenix")) { angel(color, tip, alpha, true); embers(tip, alpha); }
+            else if (style.equals("Crystal")) crystal(color, tip, alpha);
+            else if (style.equals("Energy")) energy(color, tip, alpha);
+            else if (style.equals("Mecha")) mecha(color, tip, alpha);
+            else if (style.equals("Bone")) bones(color, tip, alpha);
+            else angel(color, tip, alpha, false);
         }
+    }
+
+    /** {main, tip} colours for styles that have their own; -1 means use the setting as it is. */
+    private static int[] natural(String style) {
+        if (style.equals("Butterfly")) return new int[]{0xFF8A1E, 0xFFD94A};
+        if (style.equals("Demon")) return new int[]{0x35101C, 0xFF2D45};
+        if (style.equals("Phoenix")) return new int[]{0xFFD65A, 0xFF3D0A};
+        if (style.equals("Crystal")) return new int[]{0x8FE9FF, 0xB48CFF};
+        if (style.equals("Energy")) return new int[]{0x35F2FF, 0x8A5CFF};
+        if (style.equals("Mecha")) return new int[]{0x3E4656, 0x35FFB0};
+        if (style.equals("Bone")) return new int[]{0xE8E0CC, 0x6CFFC4};
+        return new int[]{-1, -1};
     }
 
     /** A point on the wing: out from the spine, up from the shoulder, with an extra step back to layer pieces. */
@@ -286,7 +336,9 @@ final class BodyEffects {
         // The further out, the more the beat bends the wing.
         double fold = wingFold * (0.75 + 0.3 * Math.min(1, out / 1.4));
         double side = wingSide * (0.1 + Math.cos(fold) * out), back = 0.2 + Math.sin(fold) * out + layer;
-        return new double[]{wingRightX * side + wingBackX * back, -0.42 + up, wingRightZ * side + wingBackZ * back};
+        return new double[]{rootX + wingRightX * side + wingUpX * up + wingBackX * back,
+                rootY + wingUpY * up + wingBackY * back,
+                rootZ + wingRightZ * side + wingUpZ * up + wingBackZ * back};
     }
 
     private void piece(double[] a, double[] b, double[] c, double[] d, int ca, int cb, int cc, int cd) {
@@ -304,8 +356,8 @@ final class BodyEffects {
         return new double[]{1.5 * s, 0.62 * Math.sin(s * Math.PI * 0.82) - 0.08 * s};
     }
 
-    private void angel(int color, int tip) {
-        double alpha = q.near(wingBackX, -0.4, wingBackZ);
+    /** Layered feathers. On fire, they lick and flicker like flames. */
+    private void angel(int color, int tip, double alpha, boolean fire) {
         // Long flight feathers first, then two shorter rows laid over them.
         int[] count = {15, 13, 11};
         double[] length = {0.82, 0.5, 0.27}, width = {0.085, 0.08, 0.07};
@@ -317,12 +369,19 @@ final class BodyEffects {
                 double long_ = length[row] * (0.55 + 0.6 * Math.sin(Math.PI * Math.min(1, s * 0.82 + 0.1)));
                 double dx = Math.sin(lean), dy = -Math.cos(lean), wide = width[row];
                 double flutter = Math.sin(time * 3 + i * 0.7) * 0.012;
+                if (fire) {
+                    flutter = Math.sin(time * 9 + i * 1.9 + row * 2) * 0.035;
+                    long_ *= 1.02 + 0.2 * Math.sin(time * 7 + i * 2.7 + row) + (i % 3 == 0 ? 0.16 : 0);
+                    wide *= 0.8;
+                }
                 double layer = 0.012 * row + 0.0015 * i;
                 double[] a = wing(root[0] - wide * 0.7, root[1] + 0.02, layer);
                 double[] b = wing(root[0] + wide * 0.7, root[1] + 0.02, layer);
                 double[] c = wing(root[0] + dx * long_ * 0.78 + wide * 0.65, root[1] + dy * long_ * 0.78 + flutter, layer);
                 double[] d = wing(root[0] + dx * long_ * 0.78 - wide * 0.55, root[1] + dy * long_ * 0.78 + flutter, layer);
                 double[] end = wing(root[0] + dx * long_, root[1] + dy * long_ + flutter, layer);
+                if (fire && wings.on("glow") && row == 0)
+                    bone(wing(root[0], root[1], layer), end, 0.09, 0.01, tip, alpha * 0.2);
                 int near = mix(color, tip, row == 0 ? 0.15 : 0), far = mix(color, tip, row == 0 ? 1 : 0.4 - row * 0.15);
                 int base = argb(near, alpha * 0.96), mid = argb(far, alpha * 0.9);
                 piece(a, b, c, d, base, base, mid, mid);
@@ -343,8 +402,7 @@ final class BodyEffects {
 
     private static final double[][] DRAGON_TIPS = {{1.75, 0.34}, {1.55, -0.28}, {1.12, -0.66}, {0.62, -0.78}, {0.12, -0.55}};
 
-    private void dragon(int color, int tip) {
-        double alpha = q.near(wingBackX, -0.4, wingBackZ);
+    private void dragon(int color, int tip, double alpha) {
         double[] shoulder = wing(0, 0, 0), elbow = wing(0.5, 0.46, 0.02), wrist = wing(0.92, 0.62, 0.02);
         int skin = argb(color, alpha * 0.86), edge = argb(mix(color, tip, 0.55), alpha * 0.72);
         for (int i = 0; i + 1 < DRAGON_TIPS.length; i++) {
@@ -398,8 +456,7 @@ final class BodyEffects {
         }
     }
 
-    private void fairy(int color, int tip) {
-        double alpha = q.near(wingBackX, -0.4, wingBackZ);
+    private void fairy(int color, int tip, double alpha) {
         lobe(0.62, 1.45, 0.42, color, tip, alpha);
         lobe(-0.62, 0.95, 0.3, color, tip, alpha);
         if (!wings.on("glow")) return;
@@ -408,6 +465,229 @@ final class BodyEffects {
             double fall = (time * 0.5 + hash(i, 231)) % 1;
             double[] p = wing(0.2 + 1.1 * hash(i, 232), 0.5 - fall * 1.4, 0.03);
             q.sparkle(p[0], p[1], p[2], 0.025, argb(mix(tip, 0xFFFFFF, 0.5), alpha * Math.sin(Math.PI * fall)));
+        }
+    }
+
+    private static final double[][] UPPER_LOBE = {{0.18, 0.34}, {0.55, 0.78}, {1.05, 0.95}, {1.45, 0.82},
+            {1.5, 0.52}, {1.28, 0.18}, {0.9, 0.04}, {0.45, -0.01}};
+    private static final double[][] LOWER_LOBE = {{0.4, -0.05}, {0.82, -0.14}, {0.98, -0.42}, {0.86, -0.72},
+            {0.58, -0.86}, {0.44, -0.66}, {0.24, -0.52}, {0.08, -0.25}};
+
+    private void butterfly(int color, int tip, double alpha) {
+        scales(UPPER_LOBE, color, tip, alpha);
+        scales(LOWER_LOBE, color, tip, alpha);
+    }
+
+    /** One painted butterfly lobe: bright inside, a dark border with pale dots, and veins. */
+    private void scales(double[][] outline, int color, int tip, double alpha) {
+        double[] root = wing(0, 0, 0);
+        int dark = mix(color, 0x000000, 0.82);
+        double[] from = {0, 0};
+        for (int i = 0; i <= outline.length; i++) {
+            double[] to = i < outline.length ? outline[i] : new double[]{0, 0};
+            for (int k = 1; k <= 3; k++) {
+                double s0 = (k - 1) / 3.0, s1 = k / 3.0;
+                double ou = from[0] + (to[0] - from[0]) * s0, uu = from[1] + (to[1] - from[1]) * s0;
+                double ov = from[0] + (to[0] - from[0]) * s1, uv = from[1] + (to[1] - from[1]) * s1;
+                double[] a = wing(ou * 0.62, uu * 0.62, 0), b = wing(ov * 0.62, uv * 0.62, 0);
+                double[] c = wing(ou * 0.86, uu * 0.86, 0), d = wing(ov * 0.86, uv * 0.86, 0);
+                double[] e = wing(ou, uu, 0), f = wing(ov, uv, 0);
+                int inner = argb(tip, alpha * 0.95), mid = argb(color, alpha * 0.95), rim = argb(dark, alpha * 0.96);
+                piece(root, root, b, a, inner, inner, mid, mid);
+                piece(a, b, d, c, mid, mid, mid, mid);
+                piece(c, d, f, e, rim, rim, rim, rim);
+                bone(e, f, 0.012, 0.012, dark, alpha);
+                if (wings.on("glow")) bone(e, f, 0.06, 0.06, tip, alpha * 0.14);
+            }
+            if (i < outline.length) {
+                bone(root, wing(to[0] * 0.86, to[1] * 0.86, 0.004), 0.011, 0.004, dark, alpha * 0.85);
+                if (i > 0 && i < outline.length - 1) {
+                    double[] dot = wing(to[0] * 0.925, to[1] * 0.925, 0.006);
+                    q.glow(dot[0], dot[1], dot[2], 0.028 * wingSize, argb(0xFFFFFF, alpha * 0.95));
+                }
+            }
+            from = to;
+        }
+    }
+
+    private static final double[][] DEMON_TIPS = {{1.62, 0.78}, {1.58, 0.12}, {1.2, -0.42}, {0.72, -0.68}, {0.16, -0.5}};
+
+    private void demon(int color, int tip, double alpha) {
+        double[] shoulder = wing(0, 0, 0), elbow = wing(0.4, 0.55, 0.02), wrist = wing(0.82, 0.92, 0.02);
+        for (int i = 0; i + 1 < DEMON_TIPS.length; i++) {
+            double[] from = DEMON_TIPS[i], to = DEMON_TIPS[i + 1];
+            double[] root = i < 3 ? wrist : i == 3 ? elbow : shoulder;
+            double[] previous = wing(from[0], from[1], 0);
+            for (int k = 1; k <= 8; k++) {
+                double s = k / 8.0;
+                // Deep, ragged cuts between the fingers.
+                double sag = 0.4 * Math.sin(Math.PI * s) + (k % 2 == 1 ? 0.07 : 0);
+                double out = from[0] + (to[0] - from[0]) * s, up = from[1] + (to[1] - from[1]) * s;
+                double[] now = wing(out + (0.66 - out) * sag, up + (0.34 - up) * sag, 0);
+                int skin = argb(color, alpha * 0.95), edge = argb(mix(color, tip, 0.3), alpha * 0.9);
+                piece(root, root, now, previous, skin, skin, edge, edge);
+                bone(previous, now, 0.01, 0.01, tip, alpha * 0.85);
+                if (wings.on("glow")) bone(previous, now, 0.05, 0.05, tip, alpha * 0.14);
+                previous = now;
+            }
+            if (i >= 2) piece(shoulder, elbow, root, root, argb(color, alpha * 0.95), argb(color, alpha * 0.95),
+                    argb(color, alpha * 0.95), argb(color, alpha * 0.95));
+        }
+        int skin = argb(color, alpha * 0.95);
+        piece(shoulder, elbow, wrist, wrist, skin, skin, skin, skin);
+        int frame = mix(color, 0x000000, 0.5);
+        bone(shoulder, elbow, 0.085, 0.065, frame, alpha);
+        bone(elbow, wrist, 0.065, 0.05, frame, alpha);
+        for (int i = 0; i < 4; i++) {
+            double[] end = wing(DEMON_TIPS[i][0], DEMON_TIPS[i][1], 0.01);
+            bone(wrist, end, 0.038, 0.004, frame, alpha);
+            // A vein of light running along each finger.
+            double throb = 0.55 + 0.45 * Math.sin(time * 2.6 - i * 0.8);
+            bone(wing(0.82, 0.92, 0.03), wing(DEMON_TIPS[i][0] * 0.94, DEMON_TIPS[i][1] * 0.94, 0.03),
+                    0.009, 0.002, tip, alpha * throb);
+        }
+        bone(wrist, wing(0.78, 1.18, 0.02), 0.045, 0.001, tip, alpha);
+    }
+
+    /** {angle, length} of each shard, from the highest down. */
+    private static final double[][] SHARDS = {{1.0, 1.15}, {0.66, 1.5}, {0.33, 1.38}, {0.0, 1.1}, {-0.36, 0.92},
+            {-0.74, 0.74}, {-1.12, 0.55}};
+
+    private void crystal(int color, int tip, double alpha) {
+        for (int i = 0; i < SHARDS.length; i++) {
+            double angle = SHARDS[i][0] + Math.sin(time * 1.3 + i) * 0.025, length = SHARDS[i][1];
+            double c = Math.cos(angle), s = Math.sin(angle), bob = Math.sin(time * 1.9 + i * 1.1) * 0.025;
+            // Each shard floats a little way off the back.
+            double near = 0.2 + bob, wide = 0.075 + 0.025 * (length - 0.5), belly = near + (length - near) * 0.34;
+            double[] start = wing(c * near, s * near, 0.002 * i);
+            double[] left = wing(c * belly - s * wide, s * belly + c * wide, 0.002 * i);
+            double[] right = wing(c * belly + s * wide, s * belly - c * wide, 0.002 * i);
+            double[] end = wing(c * length, s * length, 0.002 * i);
+            double[] ridge = wing(c * belly, s * belly, 0.03 + 0.002 * i);
+            int light = mix(color, 0xFFFFFF, 0.45), deep = mix(color, tip, 0.8);
+            piece(start, left, ridge, ridge, argb(color, alpha * 0.62), argb(light, alpha * 0.82), argb(light, alpha * 0.9), argb(light, alpha * 0.9));
+            piece(left, end, ridge, ridge, argb(light, alpha * 0.82), argb(tip, alpha * 0.85), argb(color, alpha * 0.8), argb(color, alpha * 0.8));
+            piece(end, right, ridge, ridge, argb(tip, alpha * 0.85), argb(deep, alpha * 0.7), argb(deep, alpha * 0.75), argb(deep, alpha * 0.75));
+            piece(right, start, ridge, ridge, argb(deep, alpha * 0.7), argb(color, alpha * 0.55), argb(color, alpha * 0.65), argb(color, alpha * 0.65));
+            double[][] rim = {start, left, end, right, start};
+            for (int k = 0; k < 4; k++) bone(rim[k], rim[k + 1], 0.007, 0.007, mix(light, 0xFFFFFF, 0.5), alpha * 0.95);
+            bone(ridge, end, 0.006, 0.001, 0xFFFFFF, alpha * 0.8);
+            if (wings.on("glow")) {
+                bone(start, end, 0.11, 0.02, color, alpha * 0.16);
+                double glint = Math.pow(Math.max(0, Math.sin(time * 2.2 - i * 0.9)), 8);
+                q.sparkle(end[0], end[1], end[2], 0.07 * wingSize, argb(0xFFFFFF, alpha * glint));
+            }
+        }
+    }
+
+    private void energy(int color, int tip, double alpha) {
+        for (int i = 0; i < 7; i++) {
+            double angle = 0.98 - i * 0.34;
+            double length = 1.72 - Math.abs(i - 1.4) * 0.19;
+            double flow = 0.82 + 0.18 * Math.sin(time * 4 - i * 0.9);
+            int shade = mix(color, tip, i / 6.0);
+            double[] previous = null;
+            double width = 0;
+            for (int k = 0; k <= 10; k++) {
+                double s = k / 10.0, r = 0.22 + (length - 0.22) * s * flow;
+                // The blades curve upwards towards their ends.
+                double bent = angle + 0.28 * s * s;
+                double[] now = wing(Math.cos(bent) * r, Math.sin(bent) * r, 0.003 * i);
+                double w = 0.052 * Math.sin(Math.PI * (0.12 + 0.88 * s));
+                if (previous != null) {
+                    double fade = alpha * (1 - 0.45 * s);
+                    bone(previous, now, width, w, shade, fade * 0.9);
+                    bone(previous, now, width * 0.3, w * 0.3, mix(shade, 0xFFFFFF, 0.75), fade);
+                    if (wings.on("glow")) bone(previous, now, width * 2.8, w * 2.8, shade, fade * 0.18);
+                }
+                previous = now;
+                width = w;
+            }
+            // A pulse of light travels out along each blade.
+            double at = (time * 0.7 + i * 0.13) % 1, r = 0.22 + (length - 0.22) * at * flow, bent = angle + 0.28 * at * at;
+            double[] spark = wing(Math.cos(bent) * r, Math.sin(bent) * r, 0.02);
+            q.glow(spark[0], spark[1], spark[2], 0.07 * wingSize, argb(0xFFFFFF, alpha * Math.sin(Math.PI * at) * 0.8));
+        }
+        if (wings.on("glow")) {
+            double[] core = wing(0.1, 0.02, 0);
+            q.glow(core[0], core[1], core[2], 0.2 * wingSize, argb(color, alpha * 0.5));
+        }
+    }
+
+    private void mecha(int color, int tip, double alpha) {
+        double[] shoulder = wing(0, 0.02, 0), joint = wing(0.5, 0.42, 0.01), wrist = wing(1.18, 0.56, 0.01);
+        double throb = 0.7 + 0.3 * Math.sin(time * 4);
+        for (int i = 0; i < 6; i++) {
+            double s = i / 5.0;
+            double[] hinge = {0.34 + 0.84 * s, 0.28 + 0.28 * Math.min(1, s * 1.5)};
+            double angle = -1.45 + 1.15 * s + Math.sin(time * 1.5 + i * 0.5) * 0.02;
+            double length = 0.62 + 0.45 * s, c = Math.cos(angle), sn = Math.sin(angle), wide = 0.075;
+            double layer = 0.004 * i;
+            double[] a = wing(hinge[0] - wide, hinge[1], layer), b = wing(hinge[0] + wide, hinge[1], layer);
+            double[] d = wing(hinge[0] + c * length * 0.82 - wide * 0.8, hinge[1] + sn * length * 0.82, layer);
+            double[] e = wing(hinge[0] + c * length * 0.82 + wide * 0.8, hinge[1] + sn * length * 0.82, layer);
+            double[] end = wing(hinge[0] + c * (length + 0.14) + wide * 0.8, hinge[1] + sn * (length + 0.14), layer);
+            int steel = argb(color, alpha * 0.97), shade = argb(mix(color, 0x000000, 0.4), alpha * 0.97);
+            piece(a, b, e, d, steel, steel, shade, shade);
+            piece(d, e, end, end, shade, shade, shade, shade);
+            double[][] rim = {a, d, end, e, b};
+            for (int k = 0; k < 4; k++) bone(rim[k], rim[k + 1], 0.008, 0.008, mix(color, 0xFFFFFF, 0.45), alpha);
+            double[] lightFrom = wing(hinge[0] + c * length * 0.18, hinge[1] + sn * length * 0.18, layer + 0.012);
+            double[] lightTo = wing(hinge[0] + c * length * 0.78, hinge[1] + sn * length * 0.78, layer + 0.012);
+            bone(lightFrom, lightTo, 0.016, 0.01, tip, alpha * throb);
+            if (wings.on("glow")) {
+                bone(lightFrom, lightTo, 0.06, 0.04, tip, alpha * 0.2 * throb);
+                // A small exhaust flare under every plate.
+                double flare = 0.12 + 0.05 * Math.sin(time * 17 + i * 2);
+                double[] tail = wing(hinge[0] + c * (length + 0.14 + flare) + wide * 0.8,
+                        hinge[1] + sn * (length + 0.14 + flare), layer);
+                bone(end, tail, 0.035, 0.001, tip, alpha * 0.65);
+            }
+        }
+        int dark = mix(color, 0x000000, 0.3);
+        bone(shoulder, joint, 0.075, 0.06, dark, alpha);
+        bone(joint, wrist, 0.06, 0.035, dark, alpha);
+        bone(wing(0, 0.04, 0.04), wing(0.5, 0.44, 0.04), 0.012, 0.012, tip, alpha * throb);
+        bone(wing(0.5, 0.44, 0.04), wing(1.18, 0.57, 0.04), 0.012, 0.006, tip, alpha * throb);
+        for (double[] p : new double[][]{joint, wrist}) q.glow(p[0], p[1], p[2], 0.075 * wingSize, argb(tip, alpha * 0.9));
+    }
+
+    /** {out, up} of the knuckle and the end of each finger bone. */
+    private static final double[][][] FINGERS = {{{1.4, 0.74}, {1.78, 0.3}}, {{1.33, 0.4}, {1.52, -0.22}},
+            {{1.08, 0.22}, {1.08, -0.6}}, {{0.78, 0.18}, {0.58, -0.68}}};
+
+    private void bones(int color, int tip, double alpha) {
+        double[] shoulder = wing(0, 0, 0), elbow = wing(0.48, 0.46, 0.01), wrist = wing(0.94, 0.62, 0.01);
+        int shade = mix(color, 0x000000, 0.22);
+        bone(shoulder, elbow, 0.055, 0.038, color, alpha);
+        bone(elbow, wrist, 0.042, 0.032, color, alpha);
+        bone(wing(0.04, -0.04, 0), wing(0.5, 0.36, 0), 0.02, 0.016, shade, alpha);
+        for (double[][] finger : FINGERS) {
+            double[] knuckle = wing(finger[0][0], finger[0][1], 0.012), end = wing(finger[1][0], finger[1][1], 0.012);
+            bone(wrist, knuckle, 0.03, 0.019, color, alpha);
+            bone(knuckle, end, 0.02, 0.002, shade, alpha);
+            q.glow(knuckle[0], knuckle[1], knuckle[2], 0.038 * wingSize, argb(color, alpha));
+            if (wings.on("glow")) {
+                bone(wrist, knuckle, 0.085, 0.065, tip, alpha * 0.13);
+                bone(knuckle, end, 0.065, 0.015, tip, alpha * 0.13);
+                double drift = (time * 0.6 + hash((int) (finger[1][0] * 40), 241)) % 1;
+                double[] wisp = wing(finger[1][0], finger[1][1] - drift * 0.35, 0.03);
+                q.glow(wisp[0], wisp[1], wisp[2], 0.05 * wingSize, argb(tip, alpha * Math.sin(Math.PI * drift) * 0.8));
+            }
+        }
+        for (double[] p : new double[][]{shoulder, elbow, wrist})
+            q.glow(p[0], p[1], p[2], 0.065 * wingSize, argb(color, alpha));
+        bone(wrist, wing(1.02, 0.9, 0.01), 0.025, 0.001, color, alpha);
+    }
+
+    /** Embers that break off the burning feathers and rise. */
+    private void embers(int tip, double alpha) {
+        if (!wings.on("glow")) return;
+        for (int i = 0; i < 14; i++) {
+            double rise = (time * (0.35 + 0.3 * hash(i, 251)) + hash(i, 252)) % 1;
+            double[] p = wing(0.2 + 1.35 * hash(i, 253), -0.5 + 0.7 * hash(i, 254) + rise * 0.75, 0.04 + rise * 0.18);
+            q.glow(p[0], p[1], p[2], 0.035 * (1 - rise * 0.6) * wingSize,
+                    argb(mix(0xFFF2B0, tip, rise), alpha * Math.sin(Math.PI * rise)));
         }
     }
 

@@ -10,7 +10,14 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import dev.nexora.core.fx.WorldView.Target;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.IProjectile;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.projectile.EntityFireball;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.BufferUtils;
@@ -44,6 +51,7 @@ final class McWorld extends WorldView implements WorldSink {
         pitch = p.prevRotationPitch + (p.rotationPitch - p.prevRotationPitch) * partialTicks;
         bodyYaw = p.prevRenderYawOffset + (p.renderYawOffset - p.prevRenderYawOffset) * partialTicks;
         bodyVisible = !p.isSpectator() && !p.isInvisible();
+        collect(p, scene.hitboxRange(), partialTicks);
         locateCamera();
         timeOfDay = mc.theWorld.getWorldTime();
         ticks = tickCount;
@@ -75,6 +83,34 @@ final class McWorld extends WorldView implements WorldSink {
             GlStateManager.enableTexture2D();
             GlStateManager.color(1f, 1f, 1f, 1f);
             GlStateManager.popMatrix();
+        }
+    }
+
+    /** Hands the core the true box of every nearby entity you could see. */
+    private void collect(EntityPlayerSP self, double range, float partialTicks) {
+        targets.clear();
+        hitboxesAllowed = !self.hasReducedDebug();
+        if (range <= 0 || !hitboxesAllowed) return;
+        double limit = range * range;
+        for (Object o : mc.theWorld.loadedEntityList) {
+            Entity e = (Entity) o;
+            if (e.isInvisible() || e.isDead) continue;
+            double ex = lerp(e.lastTickPosX, e.posX, partialTicks), ey = lerp(e.lastTickPosY, e.posY, partialTicks),
+                    ez = lerp(e.lastTickPosZ, e.posZ, partialTicks);
+            double dx = ex - x, dy = ey - y, dz = ez - z;
+            if (dx * dx + dy * dy + dz * dz > limit) continue;
+            int kind = e instanceof EntityPlayer ? Target.PLAYER
+                    : e instanceof IMob ? Target.HOSTILE
+                    : e instanceof EntityItem ? Target.ITEM
+                    : e instanceof IProjectile || e instanceof EntityFireball ? Target.PROJECTILE
+                    : e instanceof EntityLivingBase ? Target.PASSIVE : Target.OTHER;
+            double half = e.width / 2.0;
+            Target t = target(kind, e == self, false, ex - half, ey, ez - half, ex + half, ey + e.height, ez + half);
+            if (e instanceof EntityLivingBase) {
+                t.eye = e.getEyeHeight();
+                net.minecraft.util.Vec3 look = e.getLook(partialTicks);
+                t.lookX = look.xCoord; t.lookY = look.yCoord; t.lookZ = look.zCoord;
+            }
         }
     }
 

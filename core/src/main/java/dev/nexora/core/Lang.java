@@ -22,6 +22,9 @@ public final class Lang {
         put("UI sounds", "Sonidos de interfaz", "Звуки интерфейса"); put("Volume", "Volumen", "Громкость");
         put("Open / close NEXORA", "Abrir / cerrar NEXORA", "Открыть / закрыть NEXORA");
         put("Open HUD editor", "Abrir editor HUD", "Открыть редактор HUD"); put("Module keybinds", "Teclas de módulos", "Клавиши модулей");
+        put("Saved in", "Guardado en", "Папка сохранения"); put("Open config folder", "Abrir carpeta", "Открыть папку");
+        put("Copy path", "Copiar ruta", "Копировать путь");
+        put("Hide HUD under F3 text", "Ocultar HUD con texto F3", "Скрывать HUD при F3");
         put("Save", "Guardar", "Сохранить"); put("Reload", "Recargar", "Загрузить"); put("Reset all", "Restablecer", "Сбросить всё");
         put("Confirm?", "¿Seguro?", "Точно?"); put("Create", "Crear", "Создать");
         put("Delete", "Eliminar", "Удалить"); put("New profile name", "Nombre del perfil", "Имя профиля");

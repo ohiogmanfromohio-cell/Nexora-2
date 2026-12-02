@@ -31,6 +31,45 @@ public final class ConfigManager {
         return t;
     });
 
+    /** The full path of the folder NEXORA saves into. */
+    public String folderPath() { return root.toAbsolutePath().normalize().toString(); }
+
+    /** Replaced by tests so no real file manager is started. Gets the folder, which already exists. */
+    public Consumer<Path> opener = ConfigManager::openInFileManager;
+
+    /**
+     * Opens the config folder in the computer's file manager, creating it first if the game has not yet
+     * saved anything. Runs off the game thread; the result (empty on success) goes to the callback.
+     */
+    public void openFolder(Consumer<String> done) {
+        final Path folder = root.toAbsolutePath().normalize();
+        Thread t = new Thread(() -> {
+            String problem = "";
+            try {
+                Files.createDirectories(folder);
+                opener.accept(folder);
+            } catch (Exception e) {
+                problem = "Could not open the folder: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                log.accept(problem);
+            }
+            done.accept(problem);
+        }, "NEXORA open folder");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void openInFileManager(Path folder) {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String[] command = os.contains("win") ? new String[]{"explorer.exe", folder.toString()}
+                : os.contains("mac") ? new String[]{"open", folder.toString()}
+                : new String[]{"xdg-open", folder.toString()};
+        try {
+            new ProcessBuilder(command).redirectErrorStream(true).start();
+        } catch (IOException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
     public ConfigManager(Path root, Modules modules, Preferences prefs, Consumer<String> log) {
         this.root = root; this.profileDir = root.resolve("profiles");
         this.modules = modules; this.prefs = prefs; this.log = log;

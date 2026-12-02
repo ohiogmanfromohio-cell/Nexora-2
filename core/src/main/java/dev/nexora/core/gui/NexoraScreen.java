@@ -36,7 +36,7 @@ public final class NexoraScreen extends Widgets {
     private float highlightTime;
     private boolean skinLayer = true;
     private String confirm = "";
-    private String status = "";
+    private volatile String status = "";
     private final float[] fpsHistory = new float[60];
     private int fpsCount;
     private float fpsTimer = 1;
@@ -683,7 +683,7 @@ public final class NexoraScreen extends Widgets {
         float left = section("Appearance", look, x, y, cw);
         left = section("Sound", Arrays.asList(p.sounds, p.volume), x, left, cw);
         float rx = cols == 2 ? x + cw + 8 : x;
-        float right = section("Controls", Arrays.asList(p.guiKey, p.editorKey), rx, cols == 2 ? y : left, cw);
+        float right = section("Controls", Arrays.asList(p.guiKey, p.editorKey, p.hideOnF3), rx, cols == 2 ? y : left, cw);
         right = configSection(rx, right, cw);
         // Every module keybind in one place.
         float h = 28 + nx.modules.all().size() * 22;
@@ -706,7 +706,7 @@ public final class NexoraScreen extends Widgets {
 
     private float configSection(float x, float y, float w) {
         List<String> profiles = nx.config.profiles();
-        float h = 96 + profiles.size() * 22;
+        float h = 150 + profiles.size() * 22 + folderLines(w) * 9;
         card(x, y, w, h);
         c.text(t("Configuration"), x + 10, y + 10, 9.5f, TEXT);
         float third = (w - 28) / 3;
@@ -736,6 +736,41 @@ public final class NexoraScreen extends Widgets {
         textField("profile", x + 10, ry + 4, w - cb - 26, t("New profile name"), 8);
         button(x + w - cb - 10, ry + 5, cb, t("Create"), false, () -> submit("profile"));
         c.text(c.fit(status, 7.5f, w - 20), x + 10, ry + 32, 7.5f, GOOD);
+        // Where everything is saved, shown in full so it can be found without guessing.
+        float fy = ry + 46;
+        c.text(t("Saved in"), x + 10, fy, 7.5f, MUTED);
+        List<String> lines = pathLines(nx.config.folderPath(), w - 28);
+        float boxH = 8 + lines.size() * 9;
+        c.round(x + 10, fy + 12, w - 20, boxH, R, surf[1] | 0xFF000000);
+        c.outline(x + 10, fy + 12, w - 20, boxH, R, surf[4]);
+        for (int i = 0; i < lines.size(); i++) c.text(lines.get(i), x + 15, fy + 16 + i * 9, 7.5f, TEXT);
+        float by = fy + 18 + boxH;
+        float half = (w - 28) / 2;
+        button(x + 10, by, half, t("Open config folder"), false, () -> {
+            status = "Opening the folder...";
+            nx.config.openFolder(problem -> status = problem.isEmpty() ? "Opened the config folder" : problem);
+        });
+        button(x + 18 + half, by, half, t("Copy path"), false, () -> { nx.platform.copy(nx.config.folderPath()); status = "Copied the path"; });
         return y + h + 8;
+    }
+
+    private int folderLines(float w) { return pathLines(nx.config.folderPath(), w - 28).size(); }
+
+    /** Breaks a path into rows that fit, at any character, since paths have no spaces to wrap at. */
+    private List<String> pathLines(String path, float width) {
+        List<String> rows = new ArrayList<>();
+        StringBuilder row = new StringBuilder();
+        for (int i = 0; i < path.length(); i++) {
+            row.append(path.charAt(i));
+            if (c.textWidth(row.toString(), 7.5f) > width && row.length() > 1) {
+                char last = row.charAt(row.length() - 1);
+                row.setLength(row.length() - 1);
+                rows.add(row.toString());
+                row.setLength(0);
+                row.append(last);
+            }
+        }
+        if (row.length() > 0 || rows.isEmpty()) rows.add(row.toString());
+        return rows;
     }
 }

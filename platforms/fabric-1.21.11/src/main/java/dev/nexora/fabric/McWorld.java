@@ -5,6 +5,12 @@ import dev.nexora.core.fx.WorldSink;
 import dev.nexora.core.fx.WorldView;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.ProjectileEntity;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
@@ -47,6 +53,8 @@ final class McWorld extends WorldView implements WorldSink {
         pitch = mc.player.getPitch();
         bodyYaw = mc.player.lastBodyYaw + (mc.player.bodyYaw - mc.player.lastBodyYaw) * partial;
         bodyVisible = !mc.player.isSpectator() && !mc.player.isInvisible();
+        glide = mc.player.isGliding() ? Math.min(1f, (mc.player.getGlidingTicks() + partial) / 10f) : 0f;
+        collect(scene.hitboxRange());
         // Core coordinates are relative to the eyes; the renderer's origin is the camera.
         Vec3d camera = context.worldState().cameraRenderState.pos;
         cameraX = camera.x - eye.x; cameraY = camera.y - eye.y; cameraZ = camera.z - eye.z;
@@ -59,6 +67,34 @@ final class McWorld extends WorldView implements WorldSink {
         } finally {
             matrices.pop();
             buffer = null;
+        }
+    }
+
+    /** Hands the core the true box of every nearby entity you could see. The core only draws what it is allowed to. */
+    private void collect(double range) {
+        targets.clear();
+        // Vanilla hides hitboxes when the server asks for reduced debug information; so do we.
+        hitboxesAllowed = !mc.hasReducedDebugInfo();
+        if (range <= 0 || !hitboxesAllowed) return;
+        double limit = range * range;
+        for (Entity e : mc.world.getEntities()) {
+            if (e.isInvisible() || e.isSpectator() || e.isRemoved()) continue;
+            Vec3d at = e.getLerpedPos(partial);
+            double dx = at.x - x, dy = at.y - y, dz = at.z - z;
+            if (dx * dx + dy * dy + dz * dz > limit) continue;
+            int kind = e instanceof PlayerEntity ? WorldView.Target.PLAYER
+                    : e instanceof Monster ? WorldView.Target.HOSTILE
+                    : e instanceof ItemEntity ? WorldView.Target.ITEM
+                    : e instanceof ProjectileEntity ? WorldView.Target.PROJECTILE
+                    : e instanceof LivingEntity ? WorldView.Target.PASSIVE : WorldView.Target.OTHER;
+            double half = e.getWidth() / 2.0, height = e.getHeight();
+            WorldView.Target t = target(kind, e == mc.player, false, at.x - half, at.y, at.z - half,
+                    at.x + half, at.y + height, at.z + half);
+            if (e instanceof LivingEntity) {
+                t.eye = e.getStandingEyeHeight();
+                Vec3d look = e.getRotationVec(partial);
+                t.lookX = look.x; t.lookY = look.y; t.lookZ = look.z;
+            }
         }
     }
 

@@ -17,10 +17,12 @@ public final class Preferences {
     public final Setting.Toggle blur = new Setting.Toggle("blur", "Background blur", true);
     public final Setting.Toggle sounds = new Setting.Toggle("sounds", "UI sounds", true);
     public final Setting.Slider volume = new Setting.Slider("volume", "Volume", 0.5, 0, 1, 0.05);
+    /** Off by default, so debug tools such as hitboxes never take the HUD away. */
+    public final Setting.Toggle hideOnF3 = new Setting.Toggle("hideOnF3", "Hide HUD under F3 text", false);
     public final Setting.Bind guiKey = new Setting.Bind("guiKey", "Open / close NEXORA", Keys.RIGHT_SHIFT);
     public final Setting.Bind editorKey = new Setting.Bind("editorKey", "Open HUD editor", Keys.RIGHT_CONTROL);
 
-    public final List<Setting> all = Arrays.asList(language, accent, menuColor, theme, uiScale, blur, sounds, volume, guiKey, editorKey);
+    public final List<Setting> all = Arrays.asList(language, accent, menuColor, theme, uiScale, blur, sounds, volume, hideOnF3, guiKey, editorKey);
 
     public static int accentByName(String n) {
         for (int i = 0; i < ACCENT_NAMES.length; i++) if (ACCENT_NAMES[i].equals(n)) return ACCENTS[i];

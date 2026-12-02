@@ -112,6 +112,45 @@ public final class Modules {
         m.add(new Setting.Toggle("alerts", "Fake market alerts", true));
     }
 
+    /**
+     * A restyle of the F3+B boxes. It shows what that debug view shows and no more: true size, hidden
+     * behind walls, nothing invisible, and no colour that reacts to reach or aim.
+     */
+    private void hitboxes() {
+        Module m = module("hitboxes", "Custom Hitboxes", "Styled outlines at true size, hidden behind walls",
+                Category.VISUALS);
+        m.add(new Setting.Choice("style", "Style", "Box", "Box", "Corners", "Dashed", "Footprint"));
+        Setting.Toggle byType = new Setting.Toggle("by_type", "Color by type", false);
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF)).visibleWhen(() -> !byType.value);
+        m.add(byType);
+        String[][] kinds = {{"player_color", "Player color"}, {"hostile_color", "Hostile mob color"},
+                {"passive_color", "Passive mob color"}, {"item_color", "Item color"},
+                {"projectile_color", "Projectile color"}, {"other_color", "Other color"}};
+        int[] defaults = {0x4DC3FF, 0xFF5566, 0x5BE08A, 0xF2C94C, 0xC58CFF, 0xB4B9CA};
+        for (int i = 0; i < kinds.length; i++)
+            m.add(new Setting.Tint(kinds[i][0], kinds[i][1], defaults[i])).visibleWhen(() -> byType.value);
+        twoTone(m, 0xFF6FB5);
+        m.add(slider("thickness", "Thickness", 1, 0.4, 4, 0.2));
+        m.add(slider("opacity", "Opacity", 0.9, 0.1, 1, 0.05));
+        m.add(new Setting.Toggle("glow", "Glow", false));
+        Setting.Toggle fill = m.add(new Setting.Toggle("fill", "Filled sides", false));
+        m.add(slider("fill_strength", "Fill strength", 0.12, 0.04, 0.35, 0.01)).visibleWhen(() -> fill.value);
+        m.add(new Setting.Toggle("pulse", "Pulse", false));
+        Setting.Toggle eye = m.add(new Setting.Toggle("eye", "Eye height line", false));
+        m.add(new Setting.Tint("eye_color", "Eye line color", 0xFF4444)).visibleWhen(() -> eye.value);
+        Setting.Toggle look = m.add(new Setting.Toggle("look", "Look direction line", false));
+        m.add(new Setting.Tint("look_color", "Look line color", 0x4477FF)).visibleWhen(() -> look.value);
+        m.add(slider("look_length", "Look line length", 1.5, 0.5, 2, 0.1)).visibleWhen(() -> look.value);
+        m.add(new Setting.Toggle("players", "Show players", true));
+        m.add(new Setting.Toggle("hostile", "Show hostile mobs", true));
+        m.add(new Setting.Toggle("passive", "Show passive mobs", true));
+        m.add(new Setting.Toggle("items", "Show dropped items", false));
+        m.add(new Setting.Toggle("projectiles", "Show projectiles", false));
+        m.add(new Setting.Toggle("others", "Show other entities", false));
+        m.add(new Setting.Toggle("self", "Show your own (not in first person)", true));
+        m.add(slider("distance", "Distance (blocks)", 32, 8, 64, 4));
+    }
+
     /** Colour presets shared by the three auroras; Custom shows two colour pickers. */
     private static void auroraColors(Module m, String preset) {
         Setting.Choice choice = m.add(new Setting.Choice("preset", "Preset", preset,
@@ -186,6 +225,8 @@ public final class Modules {
         m.add(tint()); m.add(slider("amount", "Amount", 9, 1, 24, 1)); m.add(slider("radius", "Radius", 7, 3, 14, 1));
         m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
 
+        hitboxes();
+
         m = module("bloom", "Bloom", "Soft glow around the HUD, dimmed in the dark", Category.VISUALS);
         m.add(tint()); m.add(slider("intensity", "Intensity", 0.4, 0.1, 1, 0.05)); m.add(new Setting.Toggle("hud", "HUD halo", true));
         m.add(slider("night", "Night strength", 0.25, 0, 1, 0.05)); m.add(new Setting.Toggle("edge", "Screen edge glow", false));
@@ -215,11 +256,14 @@ public final class Modules {
                 "Galaxy"));
         m.add(tint()); twoTone(m, 0x27C8E8); m.add(slider("density", "Density", 3, 1, 10, 1)); m.add(slider("radius", "Radius", 0.7, 0.4, 1.5, 0.1));
 
-        m = module("wings", "Wings", "Wings that beat on your back, seen in third person", Category.PLAYER);
-        m.add(new Setting.Choice("style", "Style", "Angel", "Angel", "Dragon", "Fairy"));
+        m = module("wings", "Wings", "Wings on your back or elytra, seen in third person", Category.PLAYER);
+        m.add(new Setting.Choice("style", "Style", "Angel", "Angel", "Dragon", "Fairy", "Butterfly", "Demon",
+                "Phoenix", "Crystal", "Energy", "Mecha", "Bone"));
         m.add(new Setting.Tint("color", "Color", 0xFFFFFF)); m.add(new Setting.Tint("color2", "Tip color", 0xA9C9FF));
         m.add(slider("size", "Size", 1, 0.6, 1.6, 0.05)); m.add(slider("speed", "Beat speed", 1, 0, 3, 0.1));
+        m.add(slider("spread", "Spread", 0.5, 0, 1, 0.05)); m.add(slider("lift", "Position on back", 0, -0.3, 0.3, 0.05));
         m.add(new Setting.Toggle("glow", "Glow", true));
+        m.add(new Setting.Toggle("elytra", "Replace elytra with wings", true));
 
         m = module("blade", "Blade Cosmetics", "Swing trail while holding a sword", Category.PLAYER);
         m.add(new Setting.Choice("style", "Style", "Arc", "Arc", "Sparks", "Twin", "Flame", "Lightning")); m.add(tint());
@@ -247,7 +291,17 @@ public final class Modules {
         m.add(slider("distance", "Distance (blocks)", 64, 12, 192, 4));
         m.add(slider("softness", "Softness", 0.8, 0.1, 1, 0.05));
         m.add(slider("strength", "Color strength", 1, 0, 1, 0.05));
-        m.add(new Setting.Toggle("dim", "Darker at night", true));
+        Setting.Toggle night = m.add(new Setting.Toggle("night_color", "Own night color", false));
+        m.add(new Setting.Tint("night", "Night color", 0x0B1026)).visibleWhen(() -> night.value);
+        m.add(new Setting.Toggle("dim", "Darker at night", true)).visibleWhen(() -> !night.value);
+        Setting.Toggle dusk = m.add(new Setting.Toggle("dusk", "Tint at sunrise and sunset", false));
+        m.add(new Setting.Tint("dusk_color", "Sunrise / sunset color", 0xFF9A5C)).visibleWhen(() -> dusk.value);
+        Setting.Toggle valley = m.add(new Setting.Toggle("valley", "Valley fog (thicker down low)", false));
+        m.add(slider("level", "Valley height (Y)", 64, -32, 200, 4)).visibleWhen(() -> valley.value);
+        m.add(slider("valley_thickness", "Valley thickness", 0.5, 0.35, 0.95, 0.05)).visibleWhen(() -> valley.value);
+        Setting.Toggle rain = m.add(new Setting.Toggle("rain", "Thicker and greyer in rain", false));
+        m.add(slider("rain_amount", "Rain thickness", 0.4, 0.1, 0.6, 0.05)).visibleWhen(() -> rain.value);
+        m.add(slider("breathing", "Breathing", 0, 0, 0.4, 0.05));
 
         m = module("starfield", "Extra Stars", "Hundreds of twinkling stars", Category.WORLD);
         m.add(new Setting.Tint("color", "Color", 0xFFFFFF));

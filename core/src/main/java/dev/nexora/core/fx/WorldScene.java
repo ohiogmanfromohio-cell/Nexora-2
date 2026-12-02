@@ -12,12 +12,13 @@ public final class WorldScene {
     private final Nexora nx;
     private final WorldEffects effects;
     private final Quads q = new Quads();
-    private final Weather weather;
+    private final Precipitation weather;
     private final BodyEffects body;
     private final Coins coins;
     private final Auroras auroras;
     private final Atmosphere atmosphere;
     private final LarpSky larpSky;
+    private final HitboxArt hitboxes;
     private final Module rays, circles, drift;
     private double ground = Double.NaN, lastTime;
     private double time;
@@ -25,12 +26,13 @@ public final class WorldScene {
 
     public WorldScene(Nexora nx, WorldEffects effects) {
         this.nx = nx; this.effects = effects;
-        weather = new Weather(nx, q);
+        weather = new Precipitation(nx, q);
         body = new BodyEffects(nx, effects, q);
         coins = new Coins(nx, effects, q);
         auroras = new Auroras(nx, q);
         atmosphere = new Atmosphere(nx, q);
         larpSky = new LarpSky(nx, q);
+        hitboxes = new HitboxArt(nx, q);
         rays = nx.modules.get("sun_rays");
         circles = nx.modules.get("jump_circles"); drift = nx.modules.get("drift");
     }
@@ -44,13 +46,17 @@ public final class WorldScene {
     private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins",
             "coin_crown", "coin_rain", "candles",
             "aurora_pillars", "aurora_corona", "starfield", "shooting_stars", "fireflies", "petals", "btc_moon", "laser_eyes",
-            "wings"};
+            "wings", "hitboxes"};
+
+    /** How far out platforms should collect entities for Custom Hitboxes, or 0 when it is off. */
+    public double hitboxRange() { return nx.effectsPaused() ? 0 : hitboxes.range(); }
 
     /** Quads emitted by the last render call. */
     public int quads() { return q.count; }
 
     public void render(WorldView v, WorldSink out) {
         q.count = 0;
+        nx.wingsDrawn = false;
         if (!active()) return;
         view = v; q.out = out;
         time = (v.ticks + v.partial) / 20.0;
@@ -74,6 +80,7 @@ public final class WorldScene {
         if (drift.enabled) drift();
         atmosphere.close(v, time, ground);
         body.render(v, time);
+        hitboxes.render(v, time);
         larpSky.lasers(v, time);
         coins.chart(v, time);
         if (anyCoins) coins.light(v, time);

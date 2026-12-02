@@ -17,6 +17,8 @@ public final class Nexora {
     public int videoChanges;
     /** Set once the game has run NEXORA's fog hook, so the menu can say if Custom Fog cannot work. */
     public boolean fogHooked;
+    /** True while wings were drawn on the player last frame; the elytra only steps aside then. */
+    public boolean wingsDrawn;
     /** Custom Fog's rules, applied by each version's fog hook. */
     public final dev.nexora.core.fx.FogControl fog;
     /** Replaced by tests. Nothing runs until the Spotify HUD asks it for a reading. */
@@ -32,9 +34,20 @@ public final class Nexora {
         config.loadAll();
         // Settings that only make sense on some game versions are hidden elsewhere.
         modules.get("crosshair").setting("indicator").visibleWhen(platform::hasAttackCooldown);
+        // So did the elytra.
+        modules.get("wings").setting("elytra").visibleWhen(platform::hasAttackCooldown);
         // Sweep attacks and damage hearts arrived with the same 1.9 combat update.
         for (String id : new String[]{"sweep", "sweepColor", "hearts"})
             modules.get("sword_fx").setting(id).visibleWhen(platform::hasAttackCooldown);
+    }
+
+    /**
+     * Whether your own elytra model should be left out because wings are drawn in its place. When the
+     * wings cannot be drawn, the elytra stays, so your back is never left empty.
+     */
+    public boolean wingsReplaceElytra() {
+        Module wings = modules.get("wings");
+        return wingsDrawn && wings.enabled && wings.on("elytra") && !effectsPaused();
     }
 
     private float light = -1;

@@ -212,6 +212,18 @@ public final class CoreTest {
                 && clickText(ui, "OK?") && !u.config.profiles().contains("alt"));
         check("reset needs confirm", clickText(ui, "Reset all") && u.prefs.accent.value.equals("Cyan")
                 && clickText(ui, "Confirm?") && u.prefs.accent.value.equals("Purple"));
+        java.util.List<java.nio.file.Path> opened = new java.util.ArrayList<>();
+        u.config.opener = opened::add;
+        check("config path is shown", frame(ui).find(u.config.folderPath().substring(0, 6)) != null || frame(ui).find("Saved in") != null);
+        check("open folder button", clickText(ui, "Open config folder"));
+        for (int i = 0; i < 100 && opened.isEmpty(); i++) Thread.sleep(20);
+        check("folder is opened once, and it exists", opened.size() == 1 && java.nio.file.Files.isDirectory(opened.get(0))
+                && opened.get(0).toString().equals(u.config.folderPath()));
+        u.config.opener = p -> { throw new IllegalStateException("no file manager"); };
+        clickText(ui, "Open config folder");
+        for (int i = 0; i < 100 && !log.stream().anyMatch(s -> s.contains("no file manager")); i++) Thread.sleep(20);
+        check("failure is reported", log.stream().anyMatch(s -> s.contains("Could not open the folder")));
+        check("copy path button", clickText(ui, "Copy path"));
         check("language switch", clickText(ui, "Русский") && frame(ui).find("Настройки") != null);
         clickText(ui, "English");
 

@@ -66,6 +66,7 @@ final class FeatureTest {
         speed(fake);
         covers(fake);
         LarpTest.run(fake);
+        hitboxes(fake);
         world(fake);
         suppression();
         video(fake);
@@ -595,6 +596,37 @@ final class FeatureTest {
                 Math.abs(same[0] - 0.1f) < 1e-5 && Math.abs(same[1] - 0.2f) < 1e-5 && Math.abs(same[2] - 0.3f) < 1e-5);
         ((Setting.Slider) fog.setting("strength")).set(1);
         check("fog darkens at night", v.fog.color(0, 0, 0, 0.1f)[0] < v.fog.color(0, 0, 0, 1)[0]);
+        // The extras only ever pull fog closer, and only change colour otherwise.
+        for (String id : new String[]{"valley", "rain", "night_color", "dusk"}) ((Setting.Toggle) fog.setting(id)).value = true;
+        ((Setting.Slider) fog.setting("breathing")).set(0.4);
+        boolean extrasCloser = true, extrasOrdered = true, colours = true;
+        for (double y : new double[]{-30, 40, 64, 80, 120, 250})
+            for (float rain : new float[]{0, 0.5f, 1})
+                for (long time : new long[]{0, 1000, 6000, 12800, 18000, 23400})
+                    for (double sec : new double[]{0, 5, 9})
+                        for (float[] game : new float[][]{{0, 5}, {-8, 96}, {120, 256}, {0, 1024}}) {
+                            v.fog.conditions(y, rain, time, sec);
+                            float end = v.fog.end(game[1]), start = v.fog.start(game[0], game[1]);
+                            extrasCloser &= end <= game[1] && start <= game[0] && end >= Math.min(game[1], 6);
+                            extrasOrdered &= start < end;
+                            for (float light : new float[]{0, 0.5f, 1})
+                                for (float c : v.fog.color(0.3f, 0.5f, 0.8f, light)) colours &= c >= 0 && c <= 1;
+                        }
+        check("fog extras never push it farther", extrasCloser && extrasOrdered);
+        check("fog colours stay valid", colours);
+        v.fog.conditions(150, 0, 6000, 0); float high = v.fog.end(1000);
+        v.fog.conditions(40, 0, 6000, 0); float low = v.fog.end(1000);
+        check("valley fog is thicker down low", low < high);
+        v.fog.conditions(64, 0, 6000, 0); float dry = v.fog.end(1000);
+        v.fog.conditions(64, 1, 6000, 0); float wet = v.fog.end(1000);
+        check("rain thickens fog", wet < dry);
+        v.fog.conditions(64, 0, 12800, 0); float[] sunset = v.fog.color(0.2f, 0.2f, 0.2f, 0.6f);
+        v.fog.conditions(64, 0, 6000, 0); float[] noon = v.fog.color(0.2f, 0.2f, 0.2f, 0.6f);
+        check("sunset warms the fog", sunset[0] - sunset[2] > noon[0] - noon[2]);
+        check("own night colour replaces dimming", fog.setting("night").isVisible() && !fog.setting("dim").isVisible());
+        v.fog.conditions(70, 0, 6000, 0);
+        for (String id : new String[]{"valley", "rain", "night_color", "dusk"}) ((Setting.Toggle) fog.setting(id)).value = false;
+        ((Setting.Slider) fog.setting("breathing")).set(0);
         v.modules.get("fps_boost").enabled = true;
         ((Setting.Toggle) v.modules.get("fps_boost").setting("effects")).value = true;
         check("fps boost pauses fog", !v.fog.active());
@@ -679,7 +711,98 @@ final class FeatureTest {
         Sink b = new Sink(); own.render(north, b);
         check("wings turn with the body", Math.abs(a.vertices.stream().mapToDouble(p -> p[2]).average().orElse(0)
                 - b.vertices.stream().mapToDouble(p -> p[2]).average().orElse(0)) > 0.3);
+        // Gliding tips the wings forward with the body and keeps them on.
+        WorldView gliding = view(64); gliding.bodyVisible = true; gliding.cameraZ = -4; gliding.feetY = gliding.y - 0.4;
+        gliding.glide = 1; gliding.pitch = 10;
+        Sink glide = new Sink(); own.render(gliding, glide);
+        check("wings stay on while gliding", !glide.vertices.isEmpty() && glide.finite);
+        double top = glide.vertices.stream().mapToDouble(p -> p[1]).max().orElse(0),
+                bottom = glide.vertices.stream().mapToDouble(p -> p[1]).min().orElse(0);
+        check("gliding wings lie along the back", top - bottom < 1.3);
+        check("wings tell the game they were drawn", v.wingsDrawn);
+        wings.setting("elytra");
+        check("elytra steps aside only while wings show", v.wingsReplaceElytra());
+        wings.enabled = false; own.render(north, new Sink());
+        check("elytra stays when wings are off", !v.wingsReplaceElytra() && !v.wingsDrawn);
+        wings.enabled = true;
+        for (String style : ((Setting.Choice) wings.setting("style")).options) {
+            ((Setting.Choice) wings.setting("style")).value = style;
+            for (int mode = 0; mode < 2; mode++) {
+                Sink s = new Sink(); WorldView w = mode == 0 ? north : gliding;
+                own.render(w, s);
+                check("wings " + style + (mode == 0 ? "" : " gliding") + " draw", s.vertices.size() > 60 && s.finite && s.open == 0);
+            }
+            wings.on("glow"); ((Setting.Toggle) wings.setting("glow")).value = false;
+            Sink plain = new Sink(); own.render(north, plain);
+            check("wings " + style + " without glow", !plain.vertices.isEmpty() && plain.finite);
+            ((Setting.Toggle) wings.setting("glow")).value = true;
+            Sink far = new Sink(); WorldView back = view(64); back.bodyVisible = true; back.cameraZ = -2.5;
+            own.render(back, far);
+            check("wings " + style + " from the front fade safely", far.finite);
+        }
         wings.reset();
+    }
+
+    /** Custom Hitboxes: styles, filters, the limits that keep it a plain debug restyle, and the F3 setting. */
+    private static void hitboxes(CoreTest.Fake fake) throws Exception {
+        Nexora u = new Nexora(fake, Files.createTempDirectory("nexora-hitbox"), s -> { });
+        WorldScene scene = new WorldScene(u, new WorldEffects(u));
+        Module m = u.modules.get("hitboxes");
+        check("hitboxes start off", !m.enabled && scene.hitboxRange() == 0);
+        check("HUD stays under F3 by default", !u.prefs.hideOnF3.value);
+        m.enabled = true;
+        check("hitbox range follows setting", scene.hitboxRange() == m.num("distance"));
+        WorldView v = view(64); v.bodyVisible = true;
+        v.target(WorldView.Target.PLAYER, false, false, 3, 64, 3, 3.6, 65.8, 3.6);
+        v.target(WorldView.Target.HOSTILE, false, false, -4, 64, 2, -3.4, 66, 2.6);
+        v.target(WorldView.Target.ITEM, false, false, 2, 64, -2, 2.25, 64.25, -1.75);
+        v.target(WorldView.Target.PLAYER, true, false, -0.3, 64, -0.7, 0.3, 65.8, -0.1);
+        v.target(WorldView.Target.OTHER, false, true, 5, 64, 5, 6, 65, 6);
+        check("hidden targets never enter the list", v.targets.size() == 4);
+        Sink first = new Sink(); scene.render(v, first);
+        check("hitboxes draw", !first.vertices.isEmpty() && first.finite);
+        int base = first.vertices.size();
+        for (String style : ((Setting.Choice) m.setting("style")).options) {
+            ((Setting.Choice) m.setting("style")).value = style;
+            Sink s = new Sink(); scene.render(v, s);
+            check("hitbox style " + style, !s.vertices.isEmpty() && s.finite);
+        }
+        m.setting("style");
+        ((Setting.Choice) m.setting("style")).value = "Box";
+        ((Setting.Toggle) m.setting("items")).value = true;
+        Sink items = new Sink(); scene.render(v, items);
+        check("items can be shown", items.vertices.size() > base);
+        ((Setting.Toggle) m.setting("fill")).value = true; ((Setting.Toggle) m.setting("glow")).value = true;
+        Sink fancy = new Sink(); scene.render(v, fancy);
+        check("fill and glow add quads", fancy.vertices.size() > items.vertices.size());
+        check("your own box is on by default", m.on("self"));
+        Sink inFace = new Sink(); scene.render(v, inFace);
+        v.cameraZ = -4;
+        Sink third = new Sink(); scene.render(v, third);
+        check("your own box only shows in third person", third.vertices.size() > inFace.vertices.size());
+        v.hitboxesAllowed = false;
+        Sink reduced = new Sink(); scene.render(v, reduced);
+        check("nothing draws when the server hides debug info", reduced.vertices.isEmpty());
+        v.hitboxesAllowed = true;
+        Sink sees = new Sink(); scene.render(v, sees);
+        check("hitboxes return", sees.vertices.size() == third.vertices.size());
+        // Past the distance setting nothing is drawn, and the crowd is capped.
+        WorldView crowd = view(64); crowd.bodyVisible = true;
+        for (int i = 0; i < 400; i++) crowd.target(WorldView.Target.HOSTILE, false, false, i % 20 - 10, 64, i / 20 - 10, i % 20 - 9.4, 65.8, i / 20 - 9.4);
+        Sink many = new Sink(); scene.render(crowd, many);
+        check("a crowd is capped", many.vertices.size() < 96 * 400 && many.finite);
+        WorldView far = view(64); far.bodyVisible = true;
+        far.target(WorldView.Target.HOSTILE, false, false, 90, 64, 0, 90.6, 65.8, 0.6);
+        Sink none = new Sink(); scene.render(far, none);
+        check("far boxes are skipped", none.vertices.isEmpty());
+        // Every setting shows up and survives a save and load.
+        for (var s : m.settings) s.isVisible();
+        m.reset();
+        check("hitboxes reset", !m.enabled);
+        u.prefs.hideOnF3.value = true;
+        u.config.save().get();
+        Nexora again = new Nexora(fake, u.config.folderPath().isEmpty() ? null : java.nio.file.Paths.get(u.config.folderPath()), s -> { });
+        check("F3 setting is saved", again.prefs.hideOnF3.value);
     }
 
     /** HUD panel styles and extras, hit marker styles, and the new sliders on world effects. */

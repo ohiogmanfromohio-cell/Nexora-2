@@ -47,6 +47,13 @@ public final class NexoraClient implements ClientModInitializer {
 
     private static Nexora fogRules;
 
+    /** The elytra hook asks this: draw the elytra model on you, or leave it to NEXORA's wings? */
+    public static boolean hideOwnElytra(int playerId) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (fogRules == null || mc.player == null) return false;
+        return playerId == mc.player.getId() && fogRules.wingsReplaceElytra();
+    }
+
     private Nexora nx;
     private McCanvas canvas;
     private HudRenderer hud;
@@ -102,6 +109,8 @@ public final class NexoraClient implements ClientModInitializer {
         if (inside.equals("WATER") || inside.equals("LAVA") || inside.equals("POWDER_SNOW")) return false;
         if (mc.player.hasStatusEffect(StatusEffects.BLINDNESS) || mc.player.hasStatusEffect(StatusEffects.DARKNESS))
             return false;
+        fogRules.fog.conditions(mc.player.getEyeY(), mc.world.getRainGradient(1),
+                mc.world.getTimeOfDay(), System.currentTimeMillis() / 1000.0);
         float[] tinted = fogRules.fog.color(color.x, color.y, color.z, McPlatform.ambientAtPlayer());
         color.set(tinted[0], tinted[1], tinted[2], color.w);
         float end = range[1];
@@ -248,8 +257,8 @@ public final class NexoraClient implements ClientModInitializer {
         float dt = (nano - lastHudFrame) / 1e9f;
         lastHudFrame = nano;
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (nx == null || mc.player == null || mc.options.hudHidden || mc.getDebugHud().shouldShowDebugHud()
-                || mc.currentScreen == editorScreen) return;
+        if (nx == null || mc.player == null || mc.options.hudHidden
+                || (nx.prefs.hideOnF3.value && mc.getDebugHud().shouldShowDebugHud()) || mc.currentScreen == editorScreen) return;
         float k = baseUnit();
         float w = mc.getWindow().getFramebufferWidth() / k, h = mc.getWindow().getFramebufferHeight() / k;
         long now = System.currentTimeMillis();

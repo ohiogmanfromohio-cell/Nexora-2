@@ -8,6 +8,11 @@ import static dev.nexora.core.fx.Quads.mix;
 import dev.nexora.core.Module;
 import dev.nexora.core.Nexora;
 import dev.nexora.core.fx.WorldEffects.Burst;
+import dev.nexora.core.fx.WorldView.Target;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 /** What appears on the things you attack, and when one of them is eliminated. */
 final class ImpactArt {
@@ -227,6 +232,151 @@ final class ImpactArt {
             q.corner(x + Math.cos(a2) * r, y, z + Math.sin(a2) * r, argb(color, alpha));
             q.corner(x + Math.cos(a2) * r, y + height, z + Math.sin(a2) * r, argb(color, 0));
             q.corner(x + Math.cos(a) * r, y + height, z + Math.sin(a) * r, argb(color, 0));
+        }
+    }
+}
+
+
+/** Custom Hitboxes: restyles each entity's true box. The world's depth test hides it behind walls. */
+final class HitboxArt {
+    /** The nearest this many are drawn, so a crowd or a pile of items cannot stall the game. */
+    static final int LIMIT = 96;
+    private static final String[] SHOWN = {"players", "hostile", "passive", "items", "projectiles", "others"};
+    private static final String[] COLORS = {"player_color", "hostile_color", "passive_color", "item_color",
+            "projectile_color", "other_color"};
+    private final Nexora nx;
+    private final Quads q;
+    private final Module module;
+    private double thickness, opacity, half;
+    private boolean glow;
+
+    HitboxArt(Nexora nx, Quads q) {
+        this.nx = nx; this.q = q;
+        module = nx.modules.get("hitboxes");
+    }
+
+    double range() { return module.enabled ? module.num("distance") : 0; }
+
+    void render(WorldView v, double time) {
+        if (!module.enabled || !v.hitboxesAllowed || v.targets.isEmpty()) return;
+        List<Target> wanted = new ArrayList<>();
+        double range = module.num("distance");
+        double cx = v.cameraX, cy = v.cameraY, cz = v.cameraZ;
+        boolean outside = cx * cx + cy * cy + cz * cz > 1;
+        for (Target t : v.targets) {
+            // Your own box only makes sense once the camera has left your head.
+            if (t.self ? !(module.on("self") && outside) : !module.on(SHOWN[t.kind])) continue;
+            if (distance(t) <= range) wanted.add(t);
+        }
+        Collections.sort(wanted, Comparator.comparingDouble(HitboxArt::distance));
+        if (wanted.size() > LIMIT) wanted = wanted.subList(0, LIMIT);
+        thickness = module.num("thickness");
+        double pulse = module.on("pulse") ? 0.72 + 0.28 * Math.sin(time * 3.2) : 1;
+        opacity = module.num("opacity") * pulse;
+        glow = module.on("glow");
+        // Farthest first, so see-through fills stack correctly.
+        for (int i = wanted.size() - 1; i >= 0; i--) {
+            Target t = wanted.get(i);
+            double away = distance(t);
+            double fade = Quads.clamp((range - away) / (range * 0.15));
+            box(t, away, fade);
+        }
+    }
+
+    private static double distance(Target t) {
+        double x = (t.minX + t.maxX) / 2, y = (t.minY + t.maxY) / 2, z = (t.minZ + t.maxZ) / 2;
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    private int color(String id) { return module.color(id, nx.prefs.accentColor()) & 0xFFFFFF; }
+
+    private void box(Target t, double away, double fade) {
+        int low = color(module.on("by_type") ? COLORS[t.kind] : "color");
+        int high = module.on("two_tone") ? color("color2") : low;
+        // Lines grow a little with distance so far boxes do not break up into dots.
+        half = thickness * Math.max(0.01, away * 0.002);
+        double alpha = opacity * fade;
+        String style = module.pick("style");
+        if (module.on("fill")) faces(t, low, high, module.num("fill_strength") * fade);
+        double[] xs = {t.minX, t.maxX}, ys = {t.minY, t.maxY}, zs = {t.minZ, t.maxZ};
+        if (style.equals("Footprint")) {
+            for (int i = 0; i < 2; i++) {
+                edge(xs[0], ys[0], zs[i], xs[1], ys[0], zs[i], low, low, alpha);
+                edge(xs[i], ys[0], zs[0], xs[i], ys[0], zs[1], low, low, alpha);
+            }
+            // Short posts mark the corners and faint corners show how tall it is.
+            double post = (t.maxY - t.minY) * 0.18;
+            for (int i = 0; i < 4; i++) {
+                double x = xs[i & 1], z = zs[i >> 1];
+                edge(x, ys[0], z, x, ys[0] + post, z, low, mix(low, high, 0.18), alpha);
+                edge(x, ys[1] - post * 0.4, z, x, ys[1], z, high, high, alpha * 0.6);
+            }
+        } else {
+            for (int a = 0; a < 2; a++) {
+                for (int b = 0; b < 2; b++) {
+                    line(style, xs[0], ys[a], zs[b], xs[1], ys[a], zs[b], a == 0 ? low : high, a == 0 ? low : high, alpha);
+                    line(style, xs[a], ys[b], zs[0], xs[a], ys[b], zs[1], b == 0 ? low : high, b == 0 ? low : high, alpha);
+                    line(style, xs[a], ys[0], zs[b], xs[a], ys[1], zs[b], low, high, alpha);
+                }
+            }
+        }
+        if (t.eye <= 0) return;
+        double eyeY = t.minY + t.eye;
+        if (module.on("eye")) {
+            int shade = color("eye_color");
+            for (int i = 0; i < 2; i++) {
+                edge(xs[0], eyeY, zs[i], xs[1], eyeY, zs[i], shade, shade, alpha);
+                edge(xs[i], eyeY, zs[0], xs[i], eyeY, zs[1], shade, shade, alpha);
+            }
+        }
+        if (module.on("look")) {
+            int shade = color("look_color");
+            double x = (t.minX + t.maxX) / 2, z = (t.minZ + t.maxZ) / 2, length = module.num("look_length");
+            edge(x, eyeY, z, x + t.lookX * length, eyeY + t.lookY * length, z + t.lookZ * length, shade, shade, alpha);
+        }
+    }
+
+    /** One edge of the box in the chosen style. */
+    private void line(String style, double ax, double ay, double az, double bx, double by, double bz,
+                      int from, int to, double alpha) {
+        if (style.equals("Corners")) {
+            double s = 0.26;
+            edge(ax, ay, az, at(ax, bx, s), at(ay, by, s), at(az, bz, s), from, mix(from, to, s), alpha);
+            edge(at(ax, bx, 1 - s), at(ay, by, 1 - s), at(az, bz, 1 - s), bx, by, bz, mix(from, to, 1 - s), to, alpha);
+        } else if (style.equals("Dashed")) {
+            double dx = bx - ax, dy = by - ay, dz = bz - az;
+            int dashes = Math.max(2, Math.min(9, (int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz) / 0.2)));
+            // An odd number of equal pieces starts and ends every edge on a dash.
+            int pieces = dashes * 2 - 1;
+            for (int i = 0; i < pieces; i += 2) {
+                double s = i / (double) pieces, e = (i + 1) / (double) pieces;
+                edge(at(ax, bx, s), at(ay, by, s), at(az, bz, s), at(ax, bx, e), at(ay, by, e), at(az, bz, e),
+                        mix(from, to, s), mix(from, to, e), alpha);
+            }
+        } else {
+            edge(ax, ay, az, bx, by, bz, from, to, alpha);
+        }
+    }
+
+    private static double at(double a, double b, double s) { return a + (b - a) * s; }
+
+    private void edge(double ax, double ay, double az, double bx, double by, double bz, int from, int to, double alpha) {
+        if (glow) q.beam(ax, ay, az, bx, by, bz, half * 3.2, half * 3.2, argb(from, alpha * 0.2), argb(to, alpha * 0.2));
+        q.beam(ax, ay, az, bx, by, bz, half, half, argb(from, alpha), argb(to, alpha));
+    }
+
+    private void faces(Target t, int low, int high, double alpha) {
+        double[] xs = {t.minX, t.maxX}, zs = {t.minZ, t.maxZ};
+        int a = argb(low, alpha), b = argb(high, alpha);
+        for (int i = 0; i < 2; i++) {
+            q.corner(xs[0], t.minY, zs[i], a); q.corner(xs[1], t.minY, zs[i], a);
+            q.corner(xs[1], t.maxY, zs[i], b); q.corner(xs[0], t.maxY, zs[i], b);
+            q.corner(xs[i], t.minY, zs[0], a); q.corner(xs[i], t.minY, zs[1], a);
+            q.corner(xs[i], t.maxY, zs[1], b); q.corner(xs[i], t.maxY, zs[0], b);
+            double y = i == 0 ? t.minY : t.maxY;
+            int shade = i == 0 ? a : b;
+            q.corner(xs[0], y, zs[0], shade); q.corner(xs[1], y, zs[0], shade);
+            q.corner(xs[1], y, zs[1], shade); q.corner(xs[0], y, zs[1], shade);
         }
     }
 }

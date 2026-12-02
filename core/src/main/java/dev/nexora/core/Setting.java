@@ -127,6 +127,8 @@ public abstract class Setting {
             return 0xFF000000 | channel(r) << 16 | channel(g) << 8 | channel(b);
         }
         private static int channel(float v) { return Math.round(70 + 185 * v); }
+        /** True while the player has not chosen anything else. */
+        public boolean untouched() { return !rainbow && followTheme == defFollow && (defFollow || rgb == defRgb); }
         /** Picks one fixed colour. */
         public void use(int value) { rgb = value; followTheme = false; rainbow = false; }
         public JsonElement save() {

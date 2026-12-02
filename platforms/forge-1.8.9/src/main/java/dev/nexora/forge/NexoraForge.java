@@ -51,7 +51,7 @@ import org.lwjgl.input.Keyboard;
  * Forge 1.8.9 entry point: wires events to the shared core. The only event ever cancelled is the
  * drawing of the vanilla crosshair, while a custom one replaces it.
  */
-@Mod(modid = "nexora", name = "NEXORA", version = "0.6.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = "nexora", name = "NEXORA", version = "0.6.1", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class NexoraForge {
     private static final Logger LOG = LogManager.getLogger("NEXORA");
 
@@ -147,6 +147,8 @@ public final class NexoraForge {
     public void onFogDistance(EntityViewRenderEvent.RenderFogEvent event) {
         // Mode -1 is the sky pass, which keeps the game's own distances.
         if (event.fogMode < 0 || !customFog(event.block, event.entity)) return;
+        nx.fog.conditions(event.entity.posY + event.entity.getEyeHeight(), mc.theWorld.getRainStrength(1f),
+                mc.theWorld.getWorldTime(), System.currentTimeMillis() / 1000.0);
         float start = GL11.glGetFloat(GL11.GL_FOG_START), end = GL11.glGetFloat(GL11.GL_FOG_END);
         GlStateManager.setFogStart(nx.fog.start(start, end));
         GlStateManager.setFogEnd(nx.fog.end(end));
@@ -155,6 +157,8 @@ public final class NexoraForge {
     @SubscribeEvent
     public void onFogColor(EntityViewRenderEvent.FogColors event) {
         if (!customFog(event.block, event.entity)) return;
+        nx.fog.conditions(event.entity.posY + event.entity.getEyeHeight(), mc.theWorld.getRainStrength(1f),
+                mc.theWorld.getWorldTime(), System.currentTimeMillis() / 1000.0);
         float[] tinted = nx.fog.color(event.red, event.green, event.blue, platform.ambient());
         event.red = tinted[0];
         event.green = tinted[1];
@@ -262,7 +266,8 @@ public final class NexoraForge {
         long nano = System.nanoTime();
         float dt = (nano - lastHudFrame) / 1e9f;
         lastHudFrame = nano;
-        if (mc.thePlayer == null || mc.gameSettings.hideGUI || mc.gameSettings.showDebugInfo || mc.currentScreen == editorGui) return;
+        if (mc.thePlayer == null || mc.gameSettings.hideGUI
+                || (nx.prefs.hideOnF3.value && mc.gameSettings.showDebugInfo) || mc.currentScreen == editorGui) return;
         float k = baseUnit();
         float w = mc.displayWidth / k, h = mc.displayHeight / k;
         long now = System.currentTimeMillis();

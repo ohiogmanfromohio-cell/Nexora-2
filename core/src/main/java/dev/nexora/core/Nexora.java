@@ -17,6 +17,9 @@ public final class Nexora {
     public int videoChanges;
     /** Set once the game has run NEXORA's fog hook, so the menu can say if Custom Fog cannot work. */
     public boolean fogHooked;
+    /** Your hits in a row: counts up while each lands within a few seconds of the last. */
+    public int combo;
+    public long comboAt = -100000;
     /** True while wings were drawn on the player last frame; the elytra only steps aside then. */
     public boolean wingsDrawn;
     /** Custom Fog's rules, applied by each version's fog hook. */

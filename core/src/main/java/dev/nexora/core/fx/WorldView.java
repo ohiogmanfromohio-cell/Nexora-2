@@ -18,6 +18,8 @@ public abstract class WorldView {
     public float glide;
     /** Entities that Custom Hitboxes may outline, refilled each frame while it is on. */
     public final java.util.List<Target> targets = new java.util.ArrayList<>();
+    /** Faces of the block you are looking at, in world coordinates, as {minX, minY, minZ, maxX, maxY, maxZ}. */
+    public final java.util.List<double[]> blockBoxes = new java.util.ArrayList<>();
     /** False when the server asks clients to hide debug details, which also hides vanilla hitboxes. */
     public boolean hitboxesAllowed = true;
     public long timeOfDay, ticks;

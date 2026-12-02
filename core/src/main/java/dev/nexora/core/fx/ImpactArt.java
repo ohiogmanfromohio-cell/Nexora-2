@@ -8,6 +8,7 @@ import static dev.nexora.core.fx.Quads.mix;
 import dev.nexora.core.Module;
 import dev.nexora.core.Nexora;
 import dev.nexora.core.fx.WorldEffects.Burst;
+import dev.nexora.core.fx.WorldEffects.Point;
 import dev.nexora.core.fx.WorldView.Target;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -377,6 +378,215 @@ final class HitboxArt {
             int shade = i == 0 ? a : b;
             q.corner(xs[0], y, zs[0], shade); q.corner(xs[1], y, zs[0], shade);
             q.corner(xs[1], y, zs[1], shade); q.corner(xs[0], y, zs[1], shade);
+        }
+    }
+}
+
+/** Footprints, Sprint Dust, Ground Ring and Block Outline: decoration on and around the ground. */
+final class GroundArt {
+    private static final double TAU = Math.PI * 2;
+    private final Nexora nx;
+    private final Quads q;
+    private final WorldEffects effects;
+    private final Module prints, dust, ring, outline;
+    private WorldView view;
+    private double time;
+
+    GroundArt(Nexora nx, WorldEffects effects, Quads q) {
+        this.nx = nx; this.effects = effects; this.q = q;
+        prints = nx.modules.get("footprints"); dust = nx.modules.get("sprint_dust");
+        ring = nx.modules.get("ground_ring"); outline = nx.modules.get("block_outline");
+    }
+
+    private int rgb(Module m, String id) { return m.color(id, nx.prefs.accentColor()) & 0xFFFFFF; }
+
+    /** True when the platform should hide the game's own block outline because Block Outline draws it. */
+    boolean replacesOutline() { return outline.enabled; }
+
+    void render(WorldView v, double seconds, double ground) {
+        view = v; time = seconds;
+        if (prints.enabled) footprints();
+        if (ring.enabled && v.bodyVisible) groundRing(ground);
+        if (dust.enabled) dust();
+        if (outline.enabled) blockOutline();
+    }
+
+    // ---------------------------------------------------------------- footprints
+
+    private void footprints() {
+        int life = Math.max(1, (int) Math.round(prints.num("duration") * 20));
+        String style = prints.pick("style");
+        int left = rgb(prints, "color"), right = prints.on("two_tone") ? rgb(prints, "color2") : left;
+        double size = prints.num("size");
+        boolean glow = prints.on("glow");
+        for (WorldEffects.Print p : effects.prints()) {
+            double age = p.age / (double) life, alpha = clamp((1 - age) * 3) * clamp(age * 12 + 0.4) * 0.85;
+            double cx = p.x - view.x, cy = p.y + 0.02 - view.y, cz = p.z - view.z;
+            int color = p.side == 0 ? left : right;
+            if (glow) blob(cx, cy - 0.004, cz, p, 0, 0, 0.17 * size, 0.2 * size, argb(color, alpha * 0.18));
+            if (style.equals("Paws")) {
+                blob(cx, cy, cz, p, -0.05 * size, 0, 0.065 * size, 0.075 * size, argb(color, alpha));
+                for (int t = 0; t < 4; t++) {
+                    double a = (t - 1.5) * 0.52;
+                    blob(cx, cy, cz, p, (0.07 + 0.035 * Math.cos(a)) * size, Math.sin(a) * 0.1 * size, 0.032 * size, 0.032 * size, argb(color, alpha));
+                }
+            } else if (style.equals("Dots")) {
+                blob(cx, cy, cz, p, 0, 0, 0.07 * size, 0.07 * size, argb(color, alpha));
+            } else if (style.equals("Stars") || style.equals("Hearts")) {
+                flat(cx, cy, cz, p, style.equals("Stars") ? Quads.STAR : Quads.HEART, 0.12 * size, argb(color, alpha));
+            } else {
+                // A boot: a long sole and a smaller heel behind it.
+                blob(cx, cy, cz, p, 0.035 * size, 0, 0.17 * size, 0.075 * size, argb(color, alpha));
+                blob(cx, cy, cz, p, -0.15 * size, 0, 0.065 * size, 0.055 * size, argb(color, alpha * 0.9));
+            }
+        }
+    }
+
+    /** A flat oval on the ground, placed ahead of and beside the print's centre. */
+    private void blob(double cx, double cy, double cz, WorldEffects.Print p, double ahead, double aside,
+                      double lengthR, double widthR, int color) {
+        double fx = p.forwardX, fz = p.forwardZ, sx = -fz, sz = fx;
+        double mx = cx + fx * ahead + sx * aside, mz = cz + fz * ahead + sz * aside;
+        int sides = 10, edge = (color & 0xFFFFFF) | ((int) ((color >>> 24) * 0.85) << 24);
+        for (int i = 0; i < sides; i++) {
+            double a = i * TAU / sides, b = (i + 1) * TAU / sides;
+            q.corner(mx, cy, mz, color); q.corner(mx, cy, mz, color);
+            q.corner(mx + fx * Math.cos(b) * lengthR + sx * Math.sin(b) * widthR, cy, mz + fz * Math.cos(b) * lengthR + sz * Math.sin(b) * widthR, edge);
+            q.corner(mx + fx * Math.cos(a) * lengthR + sx * Math.sin(a) * widthR, cy, mz + fz * Math.cos(a) * lengthR + sz * Math.sin(a) * widthR, edge);
+        }
+    }
+
+    /** A star or heart lying flat, its top pointing the way you were walking. */
+    private void flat(double cx, double cy, double cz, WorldEffects.Print p, double[] outline, double size, int color) {
+        double fx = p.forwardX, fz = p.forwardZ, sx = -fz, sz = fx;
+        int points = outline.length / 2;
+        for (int i = 0; i < points; i++) {
+            int j = (i + 1) % points;
+            q.corner(cx, cy, cz, color); q.corner(cx, cy, cz, color);
+            q.corner(cx + (sx * outline[j * 2] + fx * outline[j * 2 + 1]) * size, cy, cz + (sz * outline[j * 2] + fz * outline[j * 2 + 1]) * size, color);
+            q.corner(cx + (sx * outline[i * 2] + fx * outline[i * 2 + 1]) * size, cy, cz + (sz * outline[i * 2] + fz * outline[i * 2 + 1]) * size, color);
+        }
+    }
+
+    // ---------------------------------------------------------------- sprint dust
+
+    private void dust() {
+        int color = rgb(dust, "color");
+        double size = dust.num("size");
+        boolean sparkle = dust.on("sparkle");
+        int seed = 0;
+        for (Point p : effects.dust()) {
+            seed++;
+            double t = p.age / (double) WorldEffects.DUST_LIFE, grow = 1 - (1 - t) * (1 - t);
+            double alpha = clamp((1 - t) * 1.6) * 0.5 * clamp(t * 10 + 0.3);
+            double x = p.x - view.x + (hash(seed, 331) - 0.5) * 0.3, z = p.z - view.z + (hash(seed, 332) - 0.5) * 0.3;
+            double y = p.y - view.y + 0.1 + 0.28 * grow;
+            alpha *= q.near(x, y, z);
+            if (alpha < 0.01) continue;
+            double r = (0.1 + 0.3 * grow) * size;
+            q.cloud(x, y, z, r, r * 0.7, color, alpha, x * 3 + seed, z * 3);
+            if (sparkle) q.sparkle(x + (hash(seed, 333) - 0.5) * 0.4, y + 0.2 * grow, z, 0.035 * size, argb(0xFFFFFF, alpha * 1.6));
+        }
+    }
+
+    private static double hash(int i, int salt) { return BodyEffects.hash(i, salt); }
+
+    // ---------------------------------------------------------------- ground ring
+
+    private void groundRing(double ground) {
+        String style = ring.pick("style");
+        int one = rgb(ring, "color"), two = ring.on("two_tone") ? rgb(ring, "color2") : one;
+        double r = ring.num("radius"), width = 0.09 * ring.num("thickness"), alpha = ring.num("opacity");
+        double spin = time * ring.num("speed") * 0.6, y = ground - view.y + 0.03;
+        if (style.equals("Double")) {
+            q.ring(0, y, 0, r, width, 0, TAU, one, alpha);
+            q.ring(0, y, 0, r * 0.76, width * 0.7, 0, TAU, two, alpha * 0.85);
+        } else if (style.equals("Runes")) {
+            q.ring(0, y, 0, r, width * 0.8, 0, TAU, one, alpha);
+            for (int i = 0; i < 12; i++) q.ring(0, y, 0, r * 0.82, width * 0.9, spin + i * TAU / 12, 0.1, two, alpha);
+            for (int i = 0; i < 6; i++) q.ring(0, y, 0, r * 1.14, width * 0.9, -spin * 0.7 + i * TAU / 6, 0.34, one, alpha * 0.8);
+        } else if (style.equals("Ripples")) {
+            for (int i = 0; i < 3; i++) {
+                double f = (time * 0.35 * Math.max(0.2, ring.num("speed")) + i / 3.0) % 1;
+                q.ring(0, y, 0, Math.max(0.1, r * f), width * (1 - f * 0.5), 0, TAU, i % 2 == 0 ? one : two, alpha * (1 - f) * (1 - f) * 1.4);
+            }
+        } else if (style.equals("Orbit")) {
+            q.ring(0, y, 0, r, width * 0.4, 0, TAU, one, alpha * 0.5);
+            for (int i = 0; i < 3; i++) {
+                double a = spin * 1.4 + i * TAU / 3, px = Math.cos(a) * r, pz = Math.sin(a) * r;
+                q.ring(0, y, 0, r, width * 1.2, a - 0.5, 0.5, two, alpha * 0.4);
+                q.glow(px, y + 0.06, pz, 0.16, argb(two, alpha * 0.5));
+                q.glow(px, y + 0.06, pz, 0.05, argb(mix(two, 0xFFFFFF, 0.6), alpha));
+            }
+        } else if (style.equals("Dashes")) {
+            for (int i = 0; i < 16; i++) q.ring(0, y, 0, r, width, spin + i * TAU / 16, 0.22, i % 2 == 0 ? one : two, alpha);
+        } else {
+            q.ring(0, y, 0, r, width, 0, TAU, one, alpha);
+        }
+    }
+
+    // ---------------------------------------------------------------- block outline
+
+    private void blockOutline() {
+        if (view.blockBoxes.isEmpty()) return;
+        String style = outline.pick("style");
+        int low = rgb(outline, "color"), high = outline.on("two_tone") ? rgb(outline, "color2") : low;
+        double pulse = outline.on("pulse") ? 0.75 + 0.25 * Math.sin(time * 3.4) : 1, alpha = outline.num("opacity") * pulse;
+        boolean glow = outline.on("glow");
+        for (double[] b : view.blockBoxes) {
+            double grow = 0.003;
+            double[] xs = {b[0] - grow - view.x, b[3] + grow - view.x}, ys = {b[1] - grow - view.y, b[4] + grow - view.y},
+                    zs = {b[2] - grow - view.z, b[5] + grow - view.z};
+            double away = Math.sqrt(sq((xs[0] + xs[1]) / 2) + sq((ys[0] + ys[1]) / 2) + sq((zs[0] + zs[1]) / 2));
+            double half = outline.num("thickness") * (0.0035 + away * 0.0006);
+            if (outline.on("fill")) fillFaces(xs, ys, zs, low, high, outline.num("fill_strength") * pulse);
+            for (int a = 0; a < 2; a++) {
+                for (int c = 0; c < 2; c++) {
+                    edge(style, xs[0], ys[a], zs[c], xs[1], ys[a], zs[c], a == 0 ? low : high, a == 0 ? low : high, alpha, half, glow);
+                    edge(style, xs[a], ys[c], zs[0], xs[a], ys[c], zs[1], c == 0 ? low : high, c == 0 ? low : high, alpha, half, glow);
+                    edge(style, xs[a], ys[0], zs[c], xs[a], ys[1], zs[c], low, high, alpha, half, glow);
+                }
+            }
+        }
+    }
+
+    private static double sq(double v) { return v * v; }
+
+    private void edge(String style, double ax, double ay, double az, double bx, double by, double bz, int from, int to,
+                      double alpha, double half, boolean glow) {
+        if (style.equals("Corners")) {
+            double s = 0.3;
+            line(ax, ay, az, ax + (bx - ax) * s, ay + (by - ay) * s, az + (bz - az) * s, from, mix(from, to, s), alpha, half, glow);
+            line(ax + (bx - ax) * (1 - s), ay + (by - ay) * (1 - s), az + (bz - az) * (1 - s), bx, by, bz, mix(from, to, 1 - s), to, alpha, half, glow);
+        } else if (style.equals("Dashed")) {
+            int pieces = 7;
+            for (int i = 0; i < pieces; i += 2) {
+                double s = i / (double) pieces, e = (i + 1) / (double) pieces;
+                line(ax + (bx - ax) * s, ay + (by - ay) * s, az + (bz - az) * s, ax + (bx - ax) * e, ay + (by - ay) * e, az + (bz - az) * e,
+                        mix(from, to, s), mix(from, to, e), alpha, half, glow);
+            }
+        } else if (style.equals("Soft")) {
+            // No crisp core: a wide, gentle line.
+            q.beam(ax, ay, az, bx, by, bz, half * 3.4, half * 3.4, argb(from, alpha * 0.3), argb(to, alpha * 0.3));
+            q.beam(ax, ay, az, bx, by, bz, half * 1.5, half * 1.5, argb(from, alpha * 0.7), argb(to, alpha * 0.7));
+        } else {
+            line(ax, ay, az, bx, by, bz, from, to, alpha, half, glow);
+        }
+    }
+
+    private void line(double ax, double ay, double az, double bx, double by, double bz, int from, int to,
+                      double alpha, double half, boolean glow) {
+        if (glow) q.beam(ax, ay, az, bx, by, bz, half * 3.2, half * 3.2, argb(from, alpha * 0.2), argb(to, alpha * 0.2));
+        q.beam(ax, ay, az, bx, by, bz, half, half, argb(from, alpha), argb(to, alpha));
+    }
+
+    private void fillFaces(double[] xs, double[] ys, double[] zs, int low, int high, double strength) {
+        int a = argb(low, strength), b = argb(high, strength);
+        for (int i = 0; i < 2; i++) {
+            q.corner(xs[0], ys[0], zs[i], a); q.corner(xs[1], ys[0], zs[i], a); q.corner(xs[1], ys[1], zs[i], b); q.corner(xs[0], ys[1], zs[i], b);
+            q.corner(xs[i], ys[0], zs[0], a); q.corner(xs[i], ys[0], zs[1], a); q.corner(xs[i], ys[1], zs[1], b); q.corner(xs[i], ys[1], zs[0], b);
+            int shade = i == 0 ? a : b;
+            q.corner(xs[0], ys[i], zs[0], shade); q.corner(xs[1], ys[i], zs[0], shade); q.corner(xs[1], ys[i], zs[1], shade); q.corner(xs[0], ys[i], zs[1], shade);
         }
     }
 }

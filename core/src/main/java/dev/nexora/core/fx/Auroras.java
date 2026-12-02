@@ -241,3 +241,197 @@ final class Auroras {
         }
     }
 }
+
+/** Rainbow, Milky Way and Sky Planet: decoration far out in the sky. */
+final class Wonders {
+    private static final double TAU = Math.PI * 2;
+    private final Nexora nx;
+    private final Quads q;
+    private final Module rainbow, milky, planet;
+    private WorldView view;
+    private double time;
+
+    Wonders(Nexora nx, Quads q) {
+        this.nx = nx; this.q = q;
+        rainbow = nx.modules.get("rainbow"); milky = nx.modules.get("milky_way"); planet = nx.modules.get("sky_planet");
+    }
+
+    boolean any() { return rainbow.enabled || milky.enabled || planet.enabled; }
+
+    private double night() {
+        double day = SkyMath.dayFactor(SkyMath.celestialAngle(view.timeOfDay, view.partial));
+        return clamp((0.75 - day) / 0.6);
+    }
+
+    void render(WorldView v, double seconds) {
+        view = v; time = seconds;
+        if (milky.enabled) milkyWay();
+        if (planet.enabled) planet();
+        if (rainbow.enabled) rainbow();
+    }
+
+    // ---------------------------------------------------------------- rainbow
+
+    private static final int[] SPECTRUM = {0xFF3B3B, 0xFF9A3B, 0xFFE23B, 0x4BE05A, 0x3BC8FF, 0x4B5BFF, 0xA24BFF};
+
+    private void rainbow() {
+        double angle = SkyMath.celestialAngle(view.timeOfDay, view.partial) * TAU;
+        double sx = -Math.sin(angle), sy = Math.cos(angle);
+        if (sy < 0.04) return;
+        double seen = clamp((sy - 0.04) * 8);
+        if (rainbow.on("low_sun")) seen *= 1 - clamp((sy - 0.55) / 0.25);
+        if (seen <= 0.01) return;
+        double d = WorldScene.skyRadius(view) * 0.95, wide = 0.0105 * rainbow.num("width");
+        double strength = rainbow.num("intensity") * seen;
+        bow(-sx, -sy, d, 0.733, wide, strength * 0.55, false);
+        if (rainbow.on("second")) bow(-sx, -sy, d, 0.89, wide * 1.5, strength * 0.2, true);
+    }
+
+    /** One bow of seven bands around the point opposite the sun, which is (ax, ay, 0). */
+    private void bow(double ax, double ay, double d, double radius, double wide, double alpha, boolean flipped) {
+        int segments = 96;
+        double wx = ay, wy = -ax;
+        for (int band = 0; band < 7; band++) {
+            int color = SPECTRUM[flipped ? 6 - band : band];
+            double outer = radius + (3 - band) * wide, inner = outer - wide;
+            for (int i = 0; i < segments; i++) {
+                double a = i * TAU / segments, b = (i + 1) * TAU / segments;
+                double[] p0 = bowPoint(ax, ay, wx, wy, a, outer, d), p1 = bowPoint(ax, ay, wx, wy, b, outer, d);
+                double[] p2 = bowPoint(ax, ay, wx, wy, b, inner, d), p3 = bowPoint(ax, ay, wx, wy, a, inner, d);
+                double fa = Math.min(horizon(p0[1], d), horizon(p3[1], d)), fb = Math.min(horizon(p1[1], d), horizon(p2[1], d));
+                if (fa <= 0 && fb <= 0) continue;
+                q.corner(p0[0], p0[1], p0[2], argb(color, alpha * fa)); q.corner(p1[0], p1[1], p1[2], argb(color, alpha * fb));
+                q.corner(p2[0], p2[1], p2[2], argb(color, alpha * fb)); q.corner(p3[0], p3[1], p3[2], argb(color, alpha * fa));
+            }
+        }
+    }
+
+    private static double[] bowPoint(double ax, double ay, double wx, double wy, double phi, double r, double d) {
+        double along = Math.cos(r), across = Math.sin(r), c = Math.cos(phi), s = Math.sin(phi);
+        return new double[]{(ax * along + wx * s * across) * d, (ay * along + wy * s * across) * d, c * across * d};
+    }
+
+    /** The bow fades out just above the horizon instead of ending in a hard line. */
+    private static double horizon(double y, double d) { return clamp((y / d + 0.01) / 0.06); }
+
+    // ---------------------------------------------------------------- milky way
+
+    private void milkyWay() {
+        double fade = clamp((night() - 0.2) / 0.8);
+        if (fade <= 0.02) return;
+        double d = WorldScene.skyRadius(view) * 0.97, tilt = milky.num("tilt") * 1.3;
+        double turn = time * 0.002, ct = Math.cos(tilt), st = Math.sin(tilt), cy = Math.cos(turn), sy = Math.sin(turn);
+        int one = milky.color("color", nx.prefs.accentColor()) & 0xFFFFFF;
+        int two = milky.on("two_tone") ? milky.color("color2", nx.prefs.accentColor()) & 0xFFFFFF : mix(one, 0xFFFFFF, 0.5);
+        double dense = milky.num("density"), bright = milky.num("brightness") * fade;
+        int clouds = (int) (44 * dense);
+        for (int i = 0; i < clouds; i++) {
+            double a = i * TAU / clouds, b = (hash(i, 301) - 0.5) * 0.2;
+            double[] p = band(a, b, ct, st, cy, sy, d);
+            if (p[1] < -0.02 * d) continue;
+            // Brightest towards one side of the band, like the galaxy's own core.
+            double core = 0.5 + 0.5 * Math.sin(a * 1.0 + 0.8);
+            double alpha = bright * (0.07 + 0.12 * core * core) * clamp((p[1] / d + 0.02) / 0.1);
+            q.glow(p[0], p[1], p[2], d * (0.07 + 0.05 * hash(i, 302)), argb(mix(one, two, hash(i, 303)), alpha));
+        }
+        int specks = (int) (240 * dense);
+        for (int i = 0; i < specks; i++) {
+            double a = hash(i, 311) * TAU, b = (hash(i, 312) + hash(i, 313) + hash(i, 314) - 1.5) * 0.13;
+            double[] p = band(a, b, ct, st, cy, sy, d);
+            if (p[1] < -0.02 * d) continue;
+            double twinkle = 0.6 + 0.4 * Math.sin(time * (0.8 + hash(i, 315)) + i);
+            q.sparkle(p[0], p[1], p[2], d * 0.0032 * (0.5 + hash(i, 316)),
+                    argb(mix(0xFFFFFF, hash(i, 317) > 0.5 ? one : two, 0.35), bright * twinkle * (0.35 + 0.65 * hash(i, 318))));
+        }
+    }
+
+    /** A point on the band: along the great circle by a, and sideways off it by b, turned with the sky. */
+    private static double[] band(double a, double b, double ct, double st, double cy, double sy, double d) {
+        double ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+        double ex = ca, ey = sa * ct, ez = sa * st, nxx = 0, ny = -st, nz = ct;
+        double x = ex * cb + nxx * sb, y = ey * cb + ny * sb, z = ez * cb + nz * sb;
+        return new double[]{(x * cy - z * sy) * d, y * d, (x * sy + z * cy) * d};
+    }
+
+    private static double hash(int i, int salt) { return BodyEffects.hash(i, salt); }
+
+    // ---------------------------------------------------------------- planet
+
+    /** {main, shade, ring (0 for none)} for each planet. */
+    private static int[] planetColors(String style) {
+        switch (style) {
+            case "Blue world": return new int[]{0x3E7FD8, 0x0F2A5C, 0};
+            case "Red world": return new int[]{0xC45A3A, 0x45160F, 0};
+            case "Violet giant": return new int[]{0x9A6BE0, 0x2B1A59, 0xCDB8FF};
+            case "Ice world": return new int[]{0xBFE6F2, 0x4A7890, 0};
+            default: return new int[]{0xD9A86C, 0x6A4628, 0xE8D3A8};
+        }
+    }
+
+    private void planet() {
+        double seen = planet.on("day") ? 0.28 + 0.72 * clamp((night() - 0.1) / 0.9) : clamp((night() - 0.2) / 0.8);
+        if (seen <= 0.02) return;
+        int[] colors = planetColors(planet.pick("style"));
+        int main = colors[0], shade = colors[1], ring = colors[2];
+        if (planet.on("own")) {
+            main = planet.color("color", nx.prefs.accentColor()) & 0xFFFFFF;
+            shade = mix(main, 0x000000, 0.7);
+        }
+        double d = WorldScene.skyRadius(view) * 0.92, h = planet.num("height"), flat = Math.sqrt(1 - h * h);
+        double az = Math.toRadians(planet.num("direction"));
+        double x = Math.cos(az) * flat * d, y = h * d, z = Math.sin(az) * flat * d, r = d * 0.075 * planet.num("size");
+        q.glow(x, y, z, r * 2.2, argb(main, seen * 0.22));
+        if (ring != 0) ringHalf(x, y, z, r, ring, seen, true);
+        // A lit sphere: bright where the light falls, darker towards the far rim.
+        double[] light = q.onFace(x, y, z, -r * 0.34, r * 0.3);
+        int core = argb(mix(main, 0xFFFFFF, 0.25), seen);
+        int sides = 40;
+        for (int i = 0; i < sides; i++) {
+            double a = i * TAU / sides, b = (i + 1) * TAU / sides;
+            double[] pa = q.onFace(x, y, z, Math.cos(a) * r, Math.sin(a) * r), pb = q.onFace(x, y, z, Math.cos(b) * r, Math.sin(b) * r);
+            // The rim is brighter on the side the light comes from.
+            double litA = clamp(0.5 + 0.5 * (-0.75 * Math.cos(a) + 0.66 * Math.sin(a))), litB = clamp(0.5 + 0.5 * (-0.75 * Math.cos(b) + 0.66 * Math.sin(b)));
+            q.corner(light[0], light[1], light[2], core);
+            q.corner(light[0], light[1], light[2], core);
+            q.corner(pb[0], pb[1], pb[2], argb(mix(shade, main, 0.2 + 0.8 * litB), seen));
+            q.corner(pa[0], pa[1], pa[2], argb(mix(shade, main, 0.2 + 0.8 * litA), seen));
+        }
+        // Soft stripes of cloud, cut to the round outline.
+        double[] heights = {-0.6, -0.28, 0.06, 0.4, 0.68};
+        for (int i = 0; i < heights.length; i++) {
+            double hh = heights[i] + 0.04 * Math.sin(time * 0.05 + i), tall = 0.075 + 0.02 * (i % 2);
+            double wideLow = Math.sqrt(Math.max(0, 1 - (hh - tall) * (hh - tall))) * r * 0.985;
+            double wideHigh = Math.sqrt(Math.max(0, 1 - (hh + tall) * (hh + tall))) * r * 0.985;
+            int stripe = argb(i % 2 == 0 ? mix(main, shade, 0.55) : mix(main, 0xFFFFFF, 0.3), seen * 0.45);
+            double[] a = q.onFace(x, y, z, -wideLow, (hh - tall) * r), b = q.onFace(x, y, z, wideLow, (hh - tall) * r);
+            double[] c = q.onFace(x, y, z, wideHigh, (hh + tall) * r), e = q.onFace(x, y, z, -wideHigh, (hh + tall) * r);
+            q.corner(a[0], a[1], a[2], stripe); q.corner(b[0], b[1], b[2], stripe);
+            q.corner(c[0], c[1], c[2], stripe); q.corner(e[0], e[1], e[2], stripe);
+        }
+        if (ring != 0) ringHalf(x, y, z, r, ring, seen, false);
+    }
+
+    /** The back or front half of the ring, seen at a slant. */
+    private void ringHalf(double x, double y, double z, double r, int color, double seen, boolean back) {
+        double tilt = 0.4, ct = Math.cos(tilt), st = Math.sin(tilt), squash = 0.28;
+        int steps = 36;
+        double[][] radii = {{1.35, 1.62}, {1.7, 2.0}};
+        for (int band = 0; band < radii.length; band++) {
+            int shade = mix(color, 0x000000, band == 0 ? 0.1 : 0.35);
+            for (int i = 0; i < steps; i++) {
+                double a = (back ? 0 : Math.PI) + i * Math.PI / steps, b = a + Math.PI / steps;
+                double[] p0 = ringPoint(x, y, z, r * radii[band][0], a, ct, st, squash), p1 = ringPoint(x, y, z, r * radii[band][0], b, ct, st, squash);
+                double[] p2 = ringPoint(x, y, z, r * radii[band][1], b, ct, st, squash), p3 = ringPoint(x, y, z, r * radii[band][1], a, ct, st, squash);
+                int c = argb(shade, seen * 0.62);
+                q.corner(p0[0], p0[1], p0[2], c); q.corner(p1[0], p1[1], p1[2], c);
+                q.corner(p2[0], p2[1], p2[2], c); q.corner(p3[0], p3[1], p3[2], c);
+            }
+        }
+    }
+
+    private double[] ringPoint(double x, double y, double z, double r, double t, double ct, double st, double squash) {
+        double across = Math.cos(t) * r * ct - Math.sin(t) * r * squash * st;
+        double up = Math.cos(t) * r * st + Math.sin(t) * r * squash * ct;
+        return q.onFace(x, y, z, across, up);
+    }
+}

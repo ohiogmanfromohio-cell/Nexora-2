@@ -151,6 +151,81 @@ public final class Modules {
         m.add(slider("distance", "Distance (blocks)", 32, 8, 64, 4));
     }
 
+    /** The 0.6.4 batch: sky, ground and screen visuals. All of them are decoration; none show anything hidden. */
+    private void visuals064() {
+        Module m = module("rainbow", "Rainbow", "A rainbow arching across the sky opposite the sun", Category.WORLD);
+        m.add(slider("intensity", "Intensity", 0.7, 0.2, 1, 0.05)); m.add(slider("width", "Band width", 1, 0.6, 2, 0.1));
+        m.add(new Setting.Toggle("second", "Faint second rainbow", true));
+        m.add(new Setting.Toggle("low_sun", "Only while the sun is low", true));
+
+        m = module("milky_way", "Milky Way", "A glowing band of stars and dust across the night sky", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xB9A7FF)); twoTone(m, 0xFF9ADA);
+        m.add(slider("density", "Density", 1, 0.4, 2, 0.1)); m.add(slider("tilt", "Tilt", 0.55, 0, 1, 0.05));
+        m.add(slider("brightness", "Brightness", 0.8, 0.2, 1, 0.05));
+
+        m = module("sky_planet", "Sky Planet", "A large planet hanging in the sky", Category.WORLD);
+        m.add(new Setting.Choice("style", "Planet", "Ringed giant", "Ringed giant", "Blue world", "Red world", "Violet giant", "Ice world"));
+        Setting.Toggle own = m.add(new Setting.Toggle("own", "Use my own color", false));
+        m.add(new Setting.Tint("color", "Color")).visibleWhen(() -> own.value);
+        m.add(slider("size", "Size", 1, 0.4, 2.2, 0.1)); m.add(slider("height", "Height in the sky", 0.38, 0.12, 0.8, 0.02));
+        m.add(slider("direction", "Direction", 135, 0, 355, 5));
+        m.add(new Setting.Toggle("day", "Faintly visible by day", true));
+
+        m = module("dust_motes", "Dust Motes", "Tiny specks drifting in the air, thicker underground", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xFFE9C2)); twoTone(m, 0xBFD8FF);
+        m.add(slider("amount", "Amount", 60, 15, 160, 5)); m.add(slider("size", "Size", 1, 0.5, 2, 0.1));
+        m.add(slider("speed", "Drift speed", 1, 0.2, 2.5, 0.1));
+        m.add(new Setting.Toggle("deep", "Denser underground", true));
+
+        m = module("bubbles", "Bubbles", "Soap bubbles floating up and popping around you", Category.WORLD);
+        Setting.Toggle shimmer = m.add(new Setting.Toggle("rainbow", "Shimmering colors", true));
+        m.add(new Setting.Tint("color", "Color", 0x9FE8FF)).visibleWhen(() -> !shimmer.value);
+        m.add(slider("amount", "Amount", 14, 4, 30, 1)); m.add(slider("size", "Size", 1, 0.5, 2.2, 0.1));
+        m.add(slider("speed", "Rise speed", 1, 0.3, 2.5, 0.1));
+
+        m = module("footprints", "Footprints", "Prints that appear behind you and slowly fade", Category.PLAYER);
+        m.add(new Setting.Choice("style", "Style", "Boots", "Boots", "Paws", "Dots", "Stars", "Hearts"));
+        m.add(new Setting.Tint("color", "Color")); twoTone(m, 0xFF6FB5);
+        m.add(slider("size", "Size", 1, 0.5, 2.5, 0.1)); m.add(slider("duration", "Lasts (seconds)", 5, 2, 15, 1));
+        m.add(slider("spacing", "Spacing", 0.75, 0.4, 1.6, 0.05));
+        m.add(new Setting.Toggle("glow", "Glow", true));
+
+        m = module("sprint_dust", "Sprint Dust", "Little puffs kicked up while you sprint", Category.PLAYER);
+        m.add(new Setting.Tint("color", "Color", 0xD8CDB8));
+        m.add(slider("size", "Size", 1, 0.5, 2.5, 0.1)); m.add(slider("amount", "Puffs", 1, 0.5, 2, 0.1));
+        m.add(new Setting.Toggle("sparkle", "Sparkles", false));
+
+        m = module("ground_ring", "Ground Ring", "A decorated ring on the ground around you", Category.PLAYER);
+        m.add(new Setting.Choice("style", "Style", "Ring", "Ring", "Double", "Runes", "Ripples", "Orbit", "Dashes"));
+        m.add(new Setting.Tint("color", "Color")); twoTone(m, 0x27C8E8);
+        m.add(slider("radius", "Radius", 1.2, 0.6, 3, 0.1)); m.add(slider("thickness", "Thickness", 1, 0.4, 2.5, 0.1));
+        m.add(slider("speed", "Spin speed", 1, 0, 3, 0.1)); m.add(slider("opacity", "Opacity", 0.8, 0.2, 1, 0.05));
+
+        m = module("block_outline", "Block Outline", "Restyles the outline around the block you look at", Category.VISUALS);
+        m.add(new Setting.Choice("style", "Style", "Box", "Box", "Corners", "Dashed", "Soft"));
+        m.add(new Setting.Tint("color", "Color")); twoTone(m, 0xFF6FB5);
+        m.add(slider("thickness", "Thickness", 1.4, 0.4, 4, 0.2)); m.add(slider("opacity", "Opacity", 0.9, 0.2, 1, 0.05));
+        Setting.Toggle fill = m.add(new Setting.Toggle("fill", "Filled sides", false));
+        m.add(slider("fill_strength", "Fill strength", 0.14, 0.04, 0.35, 0.01)).visibleWhen(() -> fill.value);
+        m.add(new Setting.Toggle("pulse", "Pulse", false)); m.add(new Setting.Toggle("glow", "Glow", true));
+
+        m = module("hurt_flash", "Hurt Flash", "A colored flash at the screen edges when you take damage", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xFF2B3A));
+        m.add(new Setting.Choice("style", "Style", "Edges", "Edges", "Full", "Corners"));
+        m.add(slider("strength", "Intensity", 0.5, 0.1, 0.9, 0.05)); m.add(slider("duration", "Duration (ms)", 450, 150, 1200, 50));
+        Setting.Toggle low = m.add(new Setting.Toggle("low", "Pulse when health is low", false));
+        m.add(slider("threshold", "Low health (hearts)", 4, 1, 10, 0.5)).visibleWhen(() -> low.value);
+
+        m = module("cinema_bars", "Cinema Bars", "Black bars above and below the view for a film look", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0x000000));
+        m.add(slider("size", "Bar height", 0.09, 0.03, 0.2, 0.01)); m.add(slider("opacity", "Opacity", 1, 0.3, 1, 0.05));
+
+        m = module("speed_lines", "Speed Lines", "Streaks at the screen edges while you move fast", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF));
+        m.add(slider("start", "Starts at (blocks/s)", 7, 4, 20, 0.5)); m.add(slider("amount", "Lines", 22, 8, 48, 1));
+        m.add(slider("opacity", "Opacity", 0.5, 0.1, 1, 0.05));
+    }
+
     /** Colour presets shared by the three auroras; Custom shows two colour pickers. */
     private static void auroraColors(Module m, String preset) {
         Setting.Choice choice = m.add(new Setting.Choice("preset", "Preset", preset,
@@ -226,9 +301,11 @@ public final class Modules {
         m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
 
         hitboxes();
+        visuals064();
 
         m = module("bloom", "Bloom", "Soft glow around the HUD, dimmed in the dark", Category.VISUALS);
         m.add(tint()); m.add(slider("intensity", "Intensity", 0.4, 0.1, 1, 0.05)); m.add(new Setting.Toggle("hud", "HUD halo", true));
+        m.add(slider("reach", "Glow reach", 1, 0.5, 2.5, 0.1));
         m.add(slider("night", "Night strength", 0.25, 0, 1, 0.05)); m.add(new Setting.Toggle("edge", "Screen edge glow", false));
 
         m = module("fireflies", "Fireflies", "Blinking lights wandering around you", Category.VISUALS);
@@ -250,6 +327,8 @@ public final class Modules {
         // Kept faint on purpose: it is a mood, not a way to change what can be seen.
         m = module("color_wash", "Color Wash", "A faint color tint over the screen", Category.VISUALS);
         m.add(new Setting.Tint("color", "Color", 0xFF9447)); m.add(slider("strength", "Intensity", 0.06, 0.02, 0.15, 0.01));
+        Setting.Toggle fade = m.add(new Setting.Toggle("gradient", "Gradient (top to bottom)", false));
+        m.add(new Setting.Tint("color2", "Bottom color", 0x4A7BFF)).visibleWhen(() -> fade.value);
 
         m = module("glow", "Glow", "Cosmetic aura around your own character", Category.PLAYER);
         m.add(new Setting.Choice("style", "Style", "Orbs", "Orbs", "Rings", "Helix", "Halo", "Flames", "Hearts",
@@ -355,6 +434,17 @@ public final class Modules {
         hud.add(new Setting.Toggle("seconds", "Seconds", false));
         element("compass", "Compass", "A sliding strip showing which way you face", false, 0.5f, 0.16f)
                 .add(slider("width", "Width", 150, 90, 240, 10));
+        element("speed", "Speed", "How fast you are moving, in blocks per second", false, 0.01f, 0.31f)
+                .add(new Setting.Choice("unit", "Unit", "blocks/s", "blocks/s", "km/h"));
+        hud = element("armor", "Armor Wear", "How much wear is left on each armor piece", false, 0.01f, 0.38f);
+        hud.add(new Setting.Toggle("percent", "Show percentages", false));
+        hud.add(new Setting.Toggle("colors", "Color by wear", true));
+        hud = element("combo", "Combo", "Your hits in a row", false, 0.5f, 0.3f);
+        hud.add(slider("timeout", "Reset after (seconds)", 2.5, 1, 5, 0.5));
+        hud.add(new Setting.Toggle("pulse", "Pulse on each hit", true));
+        hud = element("gametime", "Game Time", "The time and day in the world", false, 0.82f, 0.09f);
+        hud.add(new Setting.Choice("format", "Format", "24-hour", "24-hour", "12-hour"));
+        hud.add(new Setting.Toggle("day", "Day number", true));
         HudElement k = element("keystrokes", "Keystrokes", "Animated movement keys and mouse buttons", true, 0.01f, 0.75f);
         k.add(new Setting.Toggle("space", "Space bar", true));
         k.add(new Setting.Toggle("sprint", "Sprint indicator", false));

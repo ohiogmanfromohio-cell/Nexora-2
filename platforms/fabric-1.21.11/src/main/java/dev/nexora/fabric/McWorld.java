@@ -5,6 +5,10 @@ import dev.nexora.core.fx.WorldSink;
 import dev.nexora.core.fx.WorldView;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
@@ -55,6 +59,7 @@ final class McWorld extends WorldView implements WorldSink {
         bodyVisible = !mc.player.isSpectator() && !mc.player.isInvisible();
         glide = mc.player.isGliding() ? Math.min(1f, (mc.player.getGlidingTicks() + partial) / 10f) : 0f;
         collect(scene.hitboxRange());
+        outline(scene.replacesBlockOutline());
         // Core coordinates are relative to the eyes; the renderer's origin is the camera.
         Vec3d camera = context.worldState().cameraRenderState.pos;
         cameraX = camera.x - eye.x; cameraY = camera.y - eye.y; cameraZ = camera.z - eye.z;
@@ -68,6 +73,16 @@ final class McWorld extends WorldView implements WorldSink {
             matrices.pop();
             buffer = null;
         }
+    }
+
+    /** The block you are looking at, so Block Outline can draw it. Only the block the game itself would outline. */
+    private void outline(boolean wanted) {
+        blockBoxes.clear();
+        if (!wanted || !(mc.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
+        BlockPos pos = hit.getBlockPos();
+        for (Box b : mc.world.getBlockState(pos).getOutlineShape(mc.world, pos).getBoundingBoxes())
+            blockBoxes.add(new double[]{pos.getX() + b.minX, pos.getY() + b.minY, pos.getZ() + b.minZ,
+                    pos.getX() + b.maxX, pos.getY() + b.maxY, pos.getZ() + b.maxZ});
     }
 
     /** Hands the core the true box of every nearby entity you could see. The core only draws what it is allowed to. */

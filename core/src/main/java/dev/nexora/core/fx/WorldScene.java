@@ -19,6 +19,8 @@ public final class WorldScene {
     private final Atmosphere atmosphere;
     private final LarpSky larpSky;
     private final HitboxArt hitboxes;
+    private final GroundArt groundArt;
+    private final Wonders wonders;
     private final Module rays, circles, drift;
     private double ground = Double.NaN, lastTime;
     private double time;
@@ -33,6 +35,8 @@ public final class WorldScene {
         atmosphere = new Atmosphere(nx, q);
         larpSky = new LarpSky(nx, q);
         hitboxes = new HitboxArt(nx, q);
+        groundArt = new GroundArt(nx, effects, q);
+        wonders = new Wonders(nx, q);
         rays = nx.modules.get("sun_rays");
         circles = nx.modules.get("jump_circles"); drift = nx.modules.get("drift");
     }
@@ -46,7 +50,10 @@ public final class WorldScene {
     private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins",
             "coin_crown", "coin_rain", "candles",
             "aurora_pillars", "aurora_corona", "starfield", "shooting_stars", "fireflies", "petals", "btc_moon", "laser_eyes",
-            "wings", "hitboxes"};
+            "wings", "hitboxes", "rainbow", "milky_way", "sky_planet", "dust_motes", "bubbles", "ground_ring", "block_outline"};
+
+    /** True while Block Outline draws the highlight itself, so the platform should skip the game's. */
+    public boolean replacesBlockOutline() { return !nx.effectsPaused() && groundArt.replacesOutline(); }
 
     /** How far out platforms should collect entities for Custom Hitboxes, or 0 when it is off. */
     public double hitboxRange() { return nx.effectsPaused() ? 0 : hitboxes.range(); }
@@ -73,6 +80,7 @@ public final class WorldScene {
         // Far to near, so blending stacks correctly.
         atmosphere.sky(v, time);
         auroras.render(v, time);
+        if (wonders.any()) wonders.render(v, time);
         larpSky.moon(v, time);
         if (rays.enabled) rays();
         if (atmosphere.mist.enabled) atmosphere.mist(v, time, ground);
@@ -80,6 +88,7 @@ public final class WorldScene {
         if (drift.enabled) drift();
         atmosphere.close(v, time, ground);
         body.render(v, time);
+        groundArt.render(v, time, ground);
         hitboxes.render(v, time);
         larpSky.lasers(v, time);
         coins.chart(v, time);

@@ -95,6 +95,18 @@ public abstract class Canvas {
         }
     }
 
+    /**
+     * A soft glow that hugs one rounded shape: many thin layers that fade smoothly outwards, each with the
+     * shape's own corner radius grown by the same distance, so the light follows the outline.
+     */
+    public void bloom(float x, float y, float w, float h, float r, int rgb, float strength, float reach) {
+        int layers = 9;
+        for (int i = layers; i >= 1; i--) {
+            float g = i * 1.25f * reach, fade = (layers - i + 1f) / layers;
+            round(x - g, y - g, w + 2 * g, h + 2 * g, r + g, alpha(0xFF000000 | rgb, strength * fade * fade / 7f));
+        }
+    }
+
     /** Fills a polygon given as x,y pairs, with soft left and right edges. */
     public void polygon(float[] points, int argb) {
         int n = points.length / 2;

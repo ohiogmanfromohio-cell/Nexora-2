@@ -11,15 +11,24 @@ public final class ScreenEffects {
     private final Nexora nx;
     private float time;
     private long hitAt = -1;
-    private final Module bloom, marker, vignette, wash;
+    private final Module bloom, marker, vignette, wash, hurt, bars, speedLines;
+    private float lastHealth = -1;
+    private long hurtAt = -100000;
+    private double lastX, lastY, lastZ, speed;
+    private long lastLook = -1;
 
     public ScreenEffects(Nexora nx) {
         this.nx = nx;
         bloom = nx.modules.get("bloom"); marker = nx.modules.get("hit_marker");
         vignette = nx.modules.get("vignette"); wash = nx.modules.get("color_wash");
+        hurt = nx.modules.get("hurt_flash"); bars = nx.modules.get("cinema_bars"); speedLines = nx.modules.get("speed_lines");
     }
 
-    public void hit(long nowMs) { hitAt = nowMs; }
+    public void hit(long nowMs) {
+        hitAt = nowMs;
+        nx.combo = nowMs - nx.comboAt < nx.modules.get("combo").num("timeout") * 1000 ? nx.combo + 1 : 1;
+        nx.comboAt = nowMs;
+    }
 
     private static void marker(Canvas c, String style, float cx, float cy, float r, float thick, int col) {
         float in = r * 0.45f;
@@ -69,13 +78,108 @@ public final class ScreenEffects {
         }
     }
 
+    /** Remembers health and position from frame to frame, so damage and speed can be noticed. */
+    private void watch(long now) {
+        float health = nx.platform.health();
+        if (lastHealth >= 0 && health < lastHealth - 0.01f) hurtAt = now;
+        lastHealth = health;
+        double x = nx.platform.x(), y = nx.platform.y(), z = nx.platform.z();
+        if (lastLook >= 0 && now > lastLook) {
+            double dt = (now - lastLook) / 1000.0, dx = x - lastX, dz = z - lastZ, dy = y - lastY;
+            double v = Math.sqrt(dx * dx + dz * dz + dy * dy) / Math.max(0.001, dt);
+            // A jump across the map is not speed.
+            if (v > 120) v = 0;
+            speed += (v - speed) * Math.min(1, dt * 6);
+        }
+        lastX = x; lastY = y; lastZ = z; lastLook = now;
+    }
+
+    private void wash(Canvas c, float sw, float sh) {
+        int one = tint(wash) & 0xFFFFFF;
+        int alpha = (int) (wash.num("strength") * 255);
+        if (!wash.on("gradient")) { c.rect(0, 0, sw, sh, (alpha << 24) | one); return; }
+        int two = wash.color("color2", nx.prefs.accentColor()) & 0xFFFFFF, strips = 24;
+        for (int i = 0; i < strips; i++)
+            c.rect(0, sh * i / strips, sw, sh / strips + 1, (alpha << 24) | Canvas.mix(0xFF000000 | one, 0xFF000000 | two, (i + 0.5f) / strips) & 0xFFFFFF);
+    }
+
+    /** Frames of colour that sweep inwards from the edges: when hurt, and optionally while health is low. */
+    private void hurtFlash(Canvas c, float sw, float sh, long now) {
+        int color = tint(hurt) & 0xFFFFFF;
+        float strength = (float) hurt.num("strength"), flash = 0;
+        float t = (now - hurtAt) / (float) hurt.num("duration");
+        if (t >= 0 && t < 1) flash = (1 - t) * (1 - t);
+        float low = 0;
+        if (hurt.on("low") && lastHealth > 0 && lastHealth <= hurt.num("threshold") * 2)
+            low = 0.45f + 0.35f * (float) Math.sin(now / 1000.0 * 5.2);
+        float level = Math.max(flash, low * 0.8f) * strength;
+        if (level <= 0.01f) return;
+        String style = hurt.pick("style");
+        if (style.equals("Full")) { c.rect(0, 0, sw, sh, ((int) (level * 0.45f * 255) << 24) | color); return; }
+        int steps = 14;
+        float reach = style.equals("Corners") ? 0.3f : 0.2f;
+        for (int i = 0; i < steps; i++) {
+            float fade = 1 - (float) i / steps;
+            int argb = ((int) (Math.min(1, level * 1.1f) * 255 * fade * fade) << 24) | color;
+            float inX = sw * reach * i / steps, inY = sh * reach * i / steps, bx = sw * reach / steps, by = sh * reach / steps;
+            if (style.equals("Corners")) {
+                // Only the four corners: short pieces of each frame.
+                float cw = sw * 0.35f, ch = sh * 0.35f;
+                for (int sx = 0; sx < 2; sx++) for (int sy = 0; sy < 2; sy++) {
+                    float x0 = sx == 0 ? inX : sw - inX - cw, y0 = sy == 0 ? inY : sh - inY - by;
+                    c.rect(x0, y0, cw, by, argb);
+                    float y1 = sy == 0 ? inY : sh - inY - ch, x1 = sx == 0 ? inX : sw - inX - bx;
+                    c.rect(x1, y1, bx, ch, argb);
+                }
+                continue;
+            }
+            c.rect(inX, inY, sw - 2 * inX, by, argb);
+            c.rect(inX, sh - inY - by, sw - 2 * inX, by, argb);
+            c.rect(inX, inY + by, bx, sh - 2 * inY - 2 * by, argb);
+            c.rect(sw - inX - bx, inY + by, bx, sh - 2 * inY - 2 * by, argb);
+        }
+    }
+
+    /** Streaks that run inwards from the screen edge, longer and brighter the faster you move. */
+    private void speedLines(Canvas c, float sw, float sh, long now) {
+        double start = speedLines.num("start"), amount = speedLines.num("amount");
+        double power = Math.max(0, Math.min(1, (speed - start) / (start * 0.8)));
+        if (power <= 0.02) return;
+        int color = tint(speedLines) & 0xFFFFFF;
+        float cx = sw / 2, cy = sh / 2, diag = (float) Math.sqrt(cx * cx + cy * cy);
+        for (int i = 0; i < amount; i++) {
+            // Each line lives for a moment at a fixed angle, then moves on.
+            double cycle = now / 220.0 + i * 7.3, slot = Math.floor(cycle), phase = cycle - slot;
+            double angle = BodyEffects.hash((int) (slot * 13 + i), 341) * Math.PI * 2;
+            float inner = diag * (0.62f + 0.18f * (float) BodyEffects.hash((int) slot + i, 342));
+            float length = diag * (0.14f + 0.2f * (float) power) * (0.6f + 0.8f * (float) BodyEffects.hash((int) slot + i * 3, 343));
+            float a0 = inner + length * (float) phase * 0.3f;
+            float ax = cx + (float) Math.cos(angle) * a0 * 1.12f, ay = cy + (float) Math.sin(angle) * a0;
+            float bx = cx + (float) Math.cos(angle) * (a0 + length) * 1.12f, by = cy + (float) Math.sin(angle) * (a0 + length);
+            float fade = (float) Math.sin(Math.PI * phase) * (float) power * (float) speedLines.num("opacity");
+            int mid = Canvas.alpha(0xFF000000 | color, fade * 0.35f), edge = Canvas.alpha(0xFF000000 | color, fade);
+            float mx = (ax * 2 + bx) / 3, my = (ay * 2 + by) / 3;
+            c.line(ax, ay, mx, my, 1.3f, mid);
+            c.line(mx, my, bx, by, 1.6f, edge);
+        }
+    }
+
     private int tint(Module m) { return m.color("color", nx.prefs.accentColor()); }
 
     public void render(Canvas c, float sw, float sh, long now) {
         nx.larp.advance(now);
         if (nx.effectsPaused()) return;
-        if (wash.enabled) c.rect(0, 0, sw, sh, ((int) (wash.num("strength") * 255) << 24) | (tint(wash) & 0xFFFFFF));
+        watch(now);
+        if (wash.enabled) wash(c, sw, sh);
         if (vignette.enabled) vignette(c, sw, sh);
+        if (speedLines.enabled) speedLines(c, sw, sh, now);
+        if (hurt.enabled) hurtFlash(c, sw, sh, now);
+        if (bars.enabled) {
+            float tall = sh * (float) bars.num("size");
+            int shade = Canvas.alpha(0xFF000000 | (tint(bars) & 0xFFFFFF), (float) bars.num("opacity"));
+            c.rect(0, 0, sw, tall, shade);
+            c.rect(0, sh - tall, sw, tall, shade);
+        }
         if (nx.modules.get("pay_day").enabled) payDay(c, nx, sw, sh, now);
         if (bloom.enabled && bloom.on("edge")) {
             int col = tint(bloom) & 0xFFFFFF;

@@ -3,6 +3,8 @@ package dev.nexora.fabric;
 import dev.nexora.core.Platform;
 import dev.nexora.core.fx.SkyMath;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ItemStack;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.option.AttackIndicator;
 import net.minecraft.client.sound.PositionedSoundInstance;
@@ -70,6 +72,20 @@ final class McPlatform implements Platform {
     }
 
     public boolean hasAttackCooldown() { return true; }
+
+    public int[] armorWear() {
+        if (mc.player == null) return new int[0];
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        int[] out = new int[4];
+        for (int i = 0; i < 4; i++) {
+            ItemStack piece = mc.player.getEquippedStack(slots[i]);
+            int max = piece.getMaxDamage();
+            out[i] = piece.isEmpty() ? -1 : max <= 0 ? 100 : Math.max(0, 100 - 100 * piece.getDamage() / max);
+        }
+        return out;
+    }
+
+    public long worldTime() { return mc.world == null ? -1 : mc.world.getTimeOfDay(); }
 
     public float attackCooldown() {
         if (mc.player == null || mc.options.getAttackIndicator().getValue() != AttackIndicator.CROSSHAIR) return -1;

@@ -13,7 +13,7 @@ final class Atmosphere {
     private static final double TAU = Math.PI * 2;
     private final Nexora nx;
     private final Quads q;
-    final Module mist, stars, meteors, fireflies, petals;
+    final Module mist, stars, meteors, fireflies, petals, motes, bubbles;
     private WorldView view;
     private double time, ground;
 
@@ -21,6 +21,7 @@ final class Atmosphere {
         this.nx = nx; this.q = q;
         mist = nx.modules.get("mist"); stars = nx.modules.get("starfield"); meteors = nx.modules.get("shooting_stars");
         fireflies = nx.modules.get("fireflies"); petals = nx.modules.get("petals");
+        motes = nx.modules.get("dust_motes"); bubbles = nx.modules.get("bubbles");
     }
 
     private int rgb(Module m, String setting) { return m.color(setting, nx.prefs.accentColor()) & 0xFFFFFF; }
@@ -210,6 +211,54 @@ final class Atmosphere {
         view = v; time = seconds; ground = groundHeight;
         if (fireflies.enabled) fireflies();
         if (petals.enabled) petals();
+        if (motes.enabled) dustMotes();
+        if (bubbles.enabled) bubbles();
+    }
+
+    private void dustMotes() {
+        double deep = motes.on("deep") ? 1 + clamp((56 - view.y) / 40) : 1;
+        int count = (int) (motes.num("amount") * deep), one = rgb(motes, "color"), two = motes.on("two_tone") ? rgb(motes, "color2") : one;
+        double reach = 7, big = motes.num("size"), speed = motes.num("speed");
+        for (int i = 0; i < count; i++) {
+            double x = wrap(hash(i, 131) * reach * 2 + Math.sin(time * 0.23 * speed + i * 1.7) * 0.9 - view.x, reach * 2);
+            double z = wrap(hash(i, 132) * reach * 2 + Math.cos(time * 0.19 * speed + i * 2.3) * 0.9 - view.z, reach * 2);
+            double drift = hash(i, 134) - 0.35;
+            double y = ((hash(i, 133) * 4.4 + Math.sin(time * 0.5 * speed + i * 1.3) * 0.35 + time * speed * 0.04 * drift) % 4.4 + 4.4) % 4.4 - 2.2;
+            double edge = clamp((reach - Math.max(Math.abs(x), Math.abs(z))) / 2.5);
+            double twinkle = 0.45 + 0.55 * Math.sin(time * (0.6 + hash(i, 135)) + i * 3.7);
+            double alpha = clamp(twinkle) * edge * q.near(x, y, z) * 0.8;
+            if (alpha <= 0.01) continue;
+            int color = i % 2 == 0 ? one : two;
+            q.sparkle(x, y, z, 0.022 * big, argb(color, alpha));
+            if (i % 6 == 0) q.glow(x, y, z, 0.06 * big, argb(color, alpha * 0.3));
+        }
+    }
+
+    private static int hue(double h) {
+        h = h - Math.floor(h);
+        double r = clamp(Math.abs(h * 6 - 3) - 1), g = clamp(2 - Math.abs(h * 6 - 2)), b = clamp(2 - Math.abs(h * 6 - 4));
+        return ((int) (r * 255) << 16) | ((int) (g * 255) << 8) | (int) (b * 255);
+    }
+
+    private void bubbles() {
+        int count = (int) bubbles.num("amount"), own = rgb(bubbles, "color");
+        boolean shimmer = bubbles.on("rainbow");
+        double reach = 8, size = bubbles.num("size"), rise = bubbles.num("speed");
+        for (int i = 0; i < count; i++) {
+            double f = (hash(i, 141) + time * rise * (0.05 + 0.04 * hash(i, 142))) % 1;
+            double x = wrap(hash(i, 143) * reach * 2 + Math.sin(f * 11 + i) * 0.3 - view.x, reach * 2);
+            double z = wrap(hash(i, 144) * reach * 2 + Math.cos(f * 9 + i * 2) * 0.3 - view.z, reach * 2);
+            double y = ground - view.y + 0.1 + f * 4.5;
+            double popping = f > 0.94 ? (f - 0.94) / 0.06 : 0;
+            double edge = clamp((reach - Math.max(Math.abs(x), Math.abs(z))) / 2.5);
+            double alpha = edge * (1 - popping) * clamp(f * 14) * q.near(x, y, z);
+            if (alpha <= 0.02) continue;
+            double r = (0.07 + 0.11 * hash(i, 145)) * size * (1 + popping * 0.5);
+            int color = shimmer ? hue(f * 0.8 + i * 0.13 + time * 0.05) : own;
+            q.halo(x, y, z, r, r * 0.3, argb(color, alpha * 0.7));
+            double[] shine = q.onFace(x, y, z, -r * 0.45, r * 0.45);
+            q.sparkle(shine[0], shine[1], shine[2], r * 0.22, argb(0xFFFFFF, alpha));
+        }
     }
 
     private void fireflies() {

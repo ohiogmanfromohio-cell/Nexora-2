@@ -74,6 +74,20 @@ final class McPlatform implements Platform {
     }
 
     @Override public boolean hasAttackCooldown() { return false; }
+
+    @Override public int[] armorWear() {
+        if (mc.thePlayer == null) return new int[0];
+        int[] out = new int[4];
+        for (int i = 0; i < 4; i++) {
+            // armorInventory runs from the boots up to the helmet.
+            net.minecraft.item.ItemStack piece = mc.thePlayer.inventory.armorInventory[3 - i];
+            int max = piece == null ? 0 : piece.getMaxDamage();
+            out[i] = piece == null ? -1 : max <= 0 ? 100 : Math.max(0, 100 - 100 * piece.getItemDamage() / max);
+        }
+        return out;
+    }
+
+    @Override public long worldTime() { return mc.theWorld == null ? -1 : mc.theWorld.getWorldTime(); }
     @Override public float attackCooldown() { return -1; }
 
     @Override public boolean isOnline(String name) {

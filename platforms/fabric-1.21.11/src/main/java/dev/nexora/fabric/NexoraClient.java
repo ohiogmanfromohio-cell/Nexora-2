@@ -82,6 +82,8 @@ public final class NexoraClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> { if (nx != null) nx.config.flush(); });
         HudElementRegistry.addLast(Identifier.of("nexora", "hud"), (context, tickCounter) -> renderHud(context));
+        // Block Outline draws the highlight itself, so the game's own is skipped while it is on.
+        WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register((context, outline) -> !(nx != null && scene.replacesBlockOutline()));
         WorldRenderEvents.END_MAIN.register(context -> {
             if (nx != null) worldDraw.render(scene, context, ticks);
         });

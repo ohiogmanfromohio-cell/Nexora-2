@@ -30,6 +30,14 @@ public final class WorldEffects {
         Point(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
     }
 
+    /** One footprint on the ground: where, which way it points, and which foot. */
+    static final class Print {
+        final double x, y, z, forwardX, forwardZ; final int side; int age;
+        Print(double x, double y, double z, double fx, double fz, int side) {
+            this.x = x; this.y = y; this.z = z; forwardX = fx; forwardZ = fz; this.side = side;
+        }
+    }
+
     /** Minecraft's own particles that come with sword hits. */
     public enum Vanilla { CRIT, ENCHANTED_HIT, SWEEP, DAMAGE_HEART }
 
@@ -55,6 +63,11 @@ public final class WorldEffects {
     private final List<Burst> bursts = new ArrayList<>();
     /** Coins left behind by Coin Trail. */
     private final List<Point> drops = new ArrayList<>();
+    private final List<Print> prints = new ArrayList<>();
+    /** Puffs kicked up by Sprint Dust; the seed makes each one different. */
+    private final List<Point> dust = new ArrayList<>();
+    private double stride;
+    private int foot, dustTimer;
     private double walked;
     private int seed;
     private boolean wasGround = true, wasSwinging;
@@ -63,12 +76,14 @@ public final class WorldEffects {
 
     public WorldEffects(Nexora nx) { this.nx = nx; }
 
-    public void clear() { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); primed = false; }
+    public void clear() { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); prints.clear(); dust.clear(); primed = false; }
 
     List<Circle> circles() { return circles; }
     List<Point> trail() { return trail; }
     List<Burst> bursts() { return bursts; }
     List<Point> drops() { return drops; }
+    public List<Print> prints() { return prints; }
+    public List<Point> dust() { return dust; }
 
     /** How many ticks a piece of the motion trail lasts. */
     int trailLife() { return (int) Math.round(TRAIL_LIFE * nx.modules.get("motion_trail").num("length")); }
@@ -87,7 +102,7 @@ public final class WorldEffects {
     }
 
     /** True while something short-lived still needs drawing. */
-    boolean busy() { return !circles.isEmpty() || !trail.isEmpty() || !bursts.isEmpty() || !drops.isEmpty(); }
+    boolean busy() { return !circles.isEmpty() || !trail.isEmpty() || !bursts.isEmpty() || !drops.isEmpty() || !prints.isEmpty() || !dust.isEmpty(); }
 
     private Module on(String id) {
         Module m = nx.modules.get(id);
@@ -104,6 +119,8 @@ public final class WorldEffects {
             jumpCircles(s);
             trail(s);
             blade(s);
+            footprints(s);
+            sprintDust(s);
         }
         wasGround = s.onGround; wasSwinging = s.swinging;
         lastX = s.x; lastY = s.y; lastZ = s.z;
@@ -121,7 +138,10 @@ public final class WorldEffects {
             if (++b.age >= b.life) it.remove();
         }
         for (Iterator<Point> it = drops.iterator(); it.hasNext(); ) if (++it.next().age >= COIN_LIFE) it.remove();
-        if (nx.effectsPaused()) { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); }
+        int printLife = (int) Math.round(nx.modules.get("footprints").num("duration") * 20);
+        for (Iterator<Print> it = prints.iterator(); it.hasNext(); ) if (++it.next().age >= printLife) it.remove();
+        for (Iterator<Point> it = dust.iterator(); it.hasNext(); ) if (++it.next().age >= DUST_LIFE) it.remove();
+        if (nx.effectsPaused()) { circles.clear(); trail.clear(); bursts.clear(); drops.clear(); prints.clear(); dust.clear(); }
     }
 
     private void jumpCircles(Self s) {
@@ -164,6 +184,36 @@ public final class WorldEffects {
             if (trail.isEmpty()) trail.add(new Point(lastX, lastY, lastZ));
             trail.add(new Point(s.x, s.y, s.z));
         }
+    }
+
+    static final int DUST_LIFE = 16, MAX_PRINTS = 80;
+    public static final int MAX_DUST = 40;
+
+    private void footprints(Self s) {
+        Module m = on("footprints");
+        if (m == null) { prints.clear(); return; }
+        double dx = s.x - lastX, dz = s.z - lastZ, step = Math.sqrt(dx * dx + dz * dz);
+        if (step > 5) { prints.clear(); stride = 0; return; }
+        // Only while walking or running on the ground.
+        if (!s.onGround || s.flying || step < 0.02) return;
+        stride += step;
+        if (stride < m.num("spacing")) return;
+        stride = 0;
+        double fx = dx / step, fz = dz / step, side = (foot++ & 1) == 0 ? 1 : -1;
+        if (prints.size() >= MAX_PRINTS) prints.remove(0);
+        prints.add(new Print(s.x - fz * 0.13 * side, s.y, s.z + fx * 0.13 * side, fx, fz, side > 0 ? 0 : 1));
+    }
+
+    private void sprintDust(Self s) {
+        Module m = on("sprint_dust");
+        if (m == null) { dust.clear(); return; }
+        double dx = s.x - lastX, dz = s.z - lastZ;
+        if (!nx.platform.sprinting() || !s.onGround || s.flying || dx * dx + dz * dz < 0.0025) return;
+        dustTimer += (int) Math.round(m.num("amount") * 2);
+        if (dustTimer < 4) return;
+        dustTimer = 0;
+        if (dust.size() >= MAX_DUST) dust.remove(0);
+        dust.add(new Point(lastX, s.y, lastZ));
     }
 
     private void blade(Self s) {

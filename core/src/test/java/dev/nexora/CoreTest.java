@@ -36,11 +36,13 @@ public final class CoreTest {
         int clicks;
         public String username() { return "Tester"; } public boolean inWorld() { return true; } public String session() { return "Test"; }
         public int fps() { return 100; } public int ping() { return 20; }
-        public double x() { return -0.5; } public double y() { return 64; } public double z() { return 10; }
-        public float yaw() { return 0; } public float pitch() { return -40; } public float health() { return 20; }
-        public boolean sprinting() { return false; } public boolean sneaking() { return false; }
+        double px = -0.5; public double x() { return px; } public double y() { return 64; } public double z() { return 10; }
+        public float yaw() { return 0; } public float pitch() { return -40; } float hp = 20; public float health() { return hp; }
+        boolean sprint; public boolean sprinting() { return sprint; } public boolean sneaking() { return false; }
         public boolean pressed(Input i) { return down.contains(i); }
         public boolean isOnline(String n) { return false; } public void clickSound(float v) { clicks++; } public void copy(String t) { }
+        int[] armor = new int[0]; long time = -1;
+        public int[] armorWear() { return armor; } public long worldTime() { return time; }
         boolean blur = true; public boolean supportsBlur() { return blur; }
         float light = 1; public float ambient() { return light; }
         boolean cooldown = true; public boolean hasAttackCooldown() { return cooldown; } public float attackCooldown() { return -1; }

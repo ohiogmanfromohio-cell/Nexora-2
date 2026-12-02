@@ -52,6 +52,7 @@ final class McWorld extends WorldView implements WorldSink {
         bodyYaw = p.prevRenderYawOffset + (p.renderYawOffset - p.prevRenderYawOffset) * partialTicks;
         bodyVisible = !p.isSpectator() && !p.isInvisible();
         collect(p, scene.hitboxRange(), partialTicks);
+        outline(scene.replacesBlockOutline());
         locateCamera();
         timeOfDay = mc.theWorld.getWorldTime();
         ticks = tickCount;
@@ -84,6 +85,16 @@ final class McWorld extends WorldView implements WorldSink {
             GlStateManager.color(1f, 1f, 1f, 1f);
             GlStateManager.popMatrix();
         }
+    }
+
+    /** The block you are looking at, so Block Outline can draw it. */
+    private void outline(boolean wanted) {
+        blockBoxes.clear();
+        net.minecraft.util.MovingObjectPosition hit = mc.objectMouseOver;
+        if (!wanted || hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) return;
+        net.minecraft.block.Block block = mc.theWorld.getBlockState(hit.getBlockPos()).getBlock();
+        net.minecraft.util.AxisAlignedBB box = block.getSelectedBoundingBox(mc.theWorld, hit.getBlockPos());
+        if (box != null) blockBoxes.add(new double[]{box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ});
     }
 
     /** Hands the core the true box of every nearby entity you could see. */

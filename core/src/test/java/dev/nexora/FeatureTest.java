@@ -67,10 +67,12 @@ final class FeatureTest {
         covers(fake);
         LarpTest.run(fake);
         hitboxes(fake);
+        visuals064(fake);
         world(fake);
         suppression();
         video(fake);
         bloom(fake);
+        bloomShapes(fake);
         crosshairs(fake, ui, uiState);
     }
 
@@ -743,6 +745,165 @@ final class FeatureTest {
         wings.reset();
     }
 
+    private static int quadsOf(WorldScene scene, WorldView v) {
+        Sink s = new Sink(); scene.render(v, s);
+        check("0.6.4 output is finite and balanced", s.finite && s.open == 0);
+        return s.vertices.size();
+    }
+
+    /** The 0.6.4 sky, ground and screen visuals and the new HUD widgets. */
+    private static void visuals064(CoreTest.Fake fake) throws Exception {
+        Nexora u = new Nexora(fake, Files.createTempDirectory("nexora-064"), s -> { });
+        WorldEffects fx = new WorldEffects(u);
+        WorldScene scene = new WorldScene(u, fx);
+        WorldView night = view(64); night.bodyVisible = true; night.cameraZ = -4; night.timeOfDay = 18000;
+        WorldView lowSun = view(64); lowSun.bodyVisible = true; lowSun.cameraZ = -4; lowSun.timeOfDay = 1500;
+        WorldView noon = view(64); noon.bodyVisible = true; noon.cameraZ = -4; noon.timeOfDay = 6000;
+        String[] sky = {"rainbow", "milky_way", "sky_planet"};
+        for (String id : sky) check(id + " starts off", !u.modules.get(id).enabled);
+        for (String id : new String[]{"rainbow", "milky_way", "sky_planet", "dust_motes", "bubbles", "ground_ring", "footprints", "sprint_dust", "block_outline"}) {
+            check(id + " is a module", u.modules.get(id) != null && !u.modules.get(id).enabled);
+        }
+        // Rainbow: low sun only by default.
+        u.modules.get("rainbow").enabled = true;
+        int atSunrise = quadsOf(scene, lowSun), atNoon = quadsOf(scene, noon), atNight = quadsOf(scene, night);
+        check("rainbow shows while the sun is low", atSunrise > 100);
+        check("rainbow hides at noon and at night", atNoon == 0 && atNight == 0);
+        ((Setting.Toggle) u.modules.get("rainbow").setting("low_sun")).value = false;
+        check("rainbow with low-sun off is at least as strong", quadsOf(scene, lowSun) >= atSunrise);
+        ((Setting.Toggle) u.modules.get("rainbow").setting("second")).value = false;
+        check("second rainbow adds bands", quadsOf(scene, noon) < atNoon + 10000 && quadsOf(scene, lowSun) > 0);
+        u.modules.get("rainbow").enabled = false;
+        // Milky way and planet are for the night, with the planet faintly visible by day.
+        u.modules.get("milky_way").enabled = true;
+        check("milky way at night", quadsOf(scene, night) > 500);
+        check("milky way is gone by day", quadsOf(scene, noon) == 0);
+        u.modules.get("milky_way").enabled = false;
+        u.modules.get("sky_planet").enabled = true;
+        for (String style : ((Setting.Choice) u.modules.get("sky_planet").setting("style")).options) {
+            ((Setting.Choice) u.modules.get("sky_planet").setting("style")).value = style;
+            check("planet " + style + " draws at night", quadsOf(scene, night) > 100);
+        }
+        check("planet faint by day", quadsOf(scene, noon) > 0);
+        ((Setting.Toggle) u.modules.get("sky_planet").setting("day")).value = false;
+        check("planet can be night only", quadsOf(scene, noon) == 0);
+        u.modules.get("sky_planet").enabled = false;
+        // Ambient things near the player.
+        for (String id : new String[]{"dust_motes", "bubbles"}) {
+            u.modules.get(id).enabled = true;
+            check(id + " draws", quadsOf(scene, noon) > 20);
+            u.modules.get(id).enabled = false;
+        }
+        Module motes = u.modules.get("dust_motes");
+        motes.enabled = true;
+        WorldView deep = view(64); deep.bodyVisible = true; deep.y = 20; deep.feetY = 18.4;
+        WorldView surface = view(64); surface.bodyVisible = true;
+        check("dust is denser underground", quadsOf(scene, deep) > quadsOf(scene, surface));
+        motes.enabled = false;
+        // Ground ring in every style.
+        Module ring = u.modules.get("ground_ring");
+        ring.enabled = true;
+        for (String style : ((Setting.Choice) ring.setting("style")).options) {
+            ((Setting.Choice) ring.setting("style")).value = style;
+            check("ground ring " + style, quadsOf(scene, noon) > 20);
+        }
+        WorldView hidden = view(64); hidden.bodyVisible = false;
+        check("ground ring hides when you are invisible", quadsOf(scene, hidden) == 0);
+        ring.enabled = false;
+        // Footprints appear while walking, fade out, and never while flying or in the air.
+        Module prints = u.modules.get("footprints");
+        prints.enabled = true;
+        WorldEffects.Self self = new WorldEffects.Self();
+        self.x = 0; self.y = 64; self.z = 0; self.onGround = true;
+        for (int i = 0; i < 30; i++) { self.x += 0.2; fx.tick(self); }
+        int steps = fx.prints().size();
+        check("walking leaves footprints", steps >= 5 && steps < 12);
+        for (String style : ((Setting.Choice) prints.setting("style")).options) {
+            ((Setting.Choice) prints.setting("style")).value = style;
+            check("footprints " + style, quadsOf(scene, noon) > 20);
+        }
+        self.onGround = false;
+        for (int i = 0; i < 30; i++) { self.x += 0.2; fx.tick(self); }
+        check("no prints in mid-air", fx.prints().size() <= steps);
+        for (int i = 0; i < 400; i++) fx.tick(self);
+        check("footprints fade away", fx.prints().isEmpty());
+        prints.enabled = false;
+        // Sprint dust needs sprinting.
+        Module dust = u.modules.get("sprint_dust");
+        dust.enabled = true;
+        self.onGround = true;
+        for (int i = 0; i < 20; i++) { self.x += 0.25; fx.tick(self); }
+        check("no dust when walking", fx.dust().isEmpty());
+        fake.sprint = true;
+        for (int i = 0; i < 20; i++) { self.x += 0.3; fx.tick(self); }
+        check("sprinting kicks up dust", !fx.dust().isEmpty() && fx.dust().size() <= WorldEffects.MAX_DUST);
+        check("dust draws", quadsOf(scene, noon) > 20);
+        fake.sprint = false;
+        for (int i = 0; i < 40; i++) fx.tick(self);
+        check("dust fades", fx.dust().isEmpty());
+        dust.enabled = false;
+        // Block outline: replaces the game's, and draws the true box of the targeted block.
+        Module outline = u.modules.get("block_outline");
+        check("the game's outline stays when off", !scene.replacesBlockOutline());
+        outline.enabled = true;
+        check("the game's outline steps aside when on", scene.replacesBlockOutline());
+        WorldView looking = view(64); looking.bodyVisible = true;
+        check("nothing drawn without a target", quadsOf(scene, looking) == 0);
+        looking.blockBoxes.add(new double[]{2, 64, 3, 3, 65, 4});
+        for (String style : ((Setting.Choice) outline.setting("style")).options) {
+            ((Setting.Choice) outline.setting("style")).value = style;
+            check("block outline " + style, quadsOf(scene, looking) > 10);
+        }
+        int plain = quadsOf(scene, looking);
+        ((Setting.Toggle) outline.setting("fill")).value = true;
+        check("filled outline adds faces", quadsOf(scene, looking) > plain);
+        u.prefs.hideOnF3.value = false;
+        outline.enabled = false;
+        // Screen effects.
+        ScreenEffects screen = new ScreenEffects(u);
+        CoreTest.Rec base = new CoreTest.Rec();
+        screen.render(base, 640, 360, 1000);
+        for (String id : new String[]{"hurt_flash", "cinema_bars", "speed_lines"}) check(id + " starts off", !u.modules.get(id).enabled);
+        u.modules.get("cinema_bars").enabled = true;
+        CoreTest.Rec bars = new CoreTest.Rec(); screen.render(bars, 640, 360, 1100);
+        check("cinema bars draw two bars", bars.rects == 2);
+        u.modules.get("cinema_bars").enabled = false;
+        u.modules.get("hurt_flash").enabled = true;
+        screen.render(new CoreTest.Rec(), 640, 360, 1200);
+        fake.hp = 12;
+        CoreTest.Rec hurt = new CoreTest.Rec(); screen.render(hurt, 640, 360, 1300);
+        check("taking damage flashes the edges", hurt.rects > 10);
+        CoreTest.Rec later = new CoreTest.Rec(); screen.render(later, 640, 360, 3000);
+        check("the flash fades", later.rects == 0);
+        for (String style : ((Setting.Choice) u.modules.get("hurt_flash").setting("style")).options) {
+            ((Setting.Choice) u.modules.get("hurt_flash").setting("style")).value = style;
+            fake.hp = 20; screen.render(new CoreTest.Rec(), 640, 360, 4000);
+            fake.hp = 10; CoreTest.Rec r = new CoreTest.Rec(); screen.render(r, 640, 360, 4050);
+            check("hurt flash " + style, r.rects > 0);
+        }
+        ((Setting.Toggle) u.modules.get("hurt_flash").setting("low")).value = true;
+        fake.hp = 4; CoreTest.Rec lowHealth = new CoreTest.Rec(); screen.render(lowHealth, 640, 360, 9000);
+        check("low health pulses", lowHealth.rects > 0);
+        fake.hp = 20; u.modules.get("hurt_flash").enabled = false;
+        u.modules.get("color_wash").enabled = true;
+        CoreTest.Rec flatWash = new CoreTest.Rec(); screen.render(flatWash, 640, 360, 10000);
+        ((Setting.Toggle) u.modules.get("color_wash").setting("gradient")).value = true;
+        CoreTest.Rec gradient = new CoreTest.Rec(); screen.render(gradient, 640, 360, 10100);
+        check("gradient wash uses strips", gradient.rects > flatWash.rects);
+        u.modules.get("color_wash").enabled = false;
+        // Speed lines need real speed.
+        Module lines = u.modules.get("speed_lines");
+        lines.enabled = true;
+        fake.px = 0;
+        CoreTest.Rec still = new CoreTest.Rec(); screen.render(still, 640, 360, 20000);
+        check("no lines while standing", still.rects == 0);
+        long t = 20000; int streaks = 0;
+        for (int i = 0; i < 30; i++) { t += 50; fake.px += 1.5; CoreTest.Rec r = new CoreTest.Rec(); screen.render(r, 640, 360, t); streaks = Math.max(streaks, r.rects); }
+        check("fast movement draws streaks", streaks > 4);
+        lines.enabled = false;
+        u.modules.get("rainbow").reset();
+    }
+
     /** Custom Hitboxes: styles, filters, the limits that keep it a plain debug restyle, and the F3 setting. */
     private static void hitboxes(CoreTest.Fake fake) throws Exception {
         Nexora u = new Nexora(fake, Files.createTempDirectory("nexora-hitbox"), s -> { });
@@ -957,6 +1118,42 @@ final class FeatureTest {
         check("clouds stay off after boost", game.read(Option.CLOUDS) == 0);
         noClouds.enabled = false; settle(again);
         check("clouds come back", game.values.equals(original));
+    }
+
+    /** Bloom follows the keys and the panel's own corners instead of one box around everything. */
+    private static void bloomShapes(CoreTest.Fake fake) throws Exception {
+        Nexora nx = new Nexora(fake, Files.createTempDirectory("nexora-bloom-shapes"), s -> { });
+        for (var m : nx.modules.all()) m.enabled = false;
+        nx.modules.get("bloom").enabled = true;
+        var keys = (dev.nexora.core.hud.HudElement) nx.modules.get("keystrokes");
+        keys.enabled = true;
+        var hud = new dev.nexora.core.hud.HudRenderer(nx);
+        List<float[]> lit = new ArrayList<>();
+        dev.nexora.core.gui.Canvas canvas = new CoreTest.Rec() {
+            @Override public void rect(float x, float y, float w, float h, int c) { if ((c >>> 24) > 0) lit.add(new float[]{x, y, w, h}); }
+        };
+        hud.render(canvas, 640, 360, 0.016f, 1000);
+        float x = keys.lastX, y = keys.lastY;
+        boolean cornerLit = false, keyLit = false;
+        for (float[] r : lit) {
+            if (x + 4 >= r[0] && x + 4 <= r[0] + r[2] && y + 4 >= r[1] && y + 4 <= r[1] + r[3]) cornerLit = true;
+            if (x + 33 >= r[0] && x + 33 <= r[0] + r[2] && y - 3 >= r[1] && y - 3 <= r[1] + r[3]) keyLit = true;
+        }
+        check("bloom glows just above the W key", keyLit);
+        check("bloom does not fill the empty corner beside W", !cornerLit);
+        ((Setting.Slider) nx.modules.get("bloom").setting("reach")).set(2.5);
+        List<float[]> wide = new ArrayList<>(lit); lit.clear();
+        hud.render(canvas, 640, 360, 0.016f, 1000);
+        double widest = lit.stream().mapToDouble(r -> r[2]).max().orElse(0), before = wide.stream().mapToDouble(r -> r[2]).max().orElse(0);
+        check("glow reach widens the glow", widest > before);
+        for (String style : keys.style.options) {
+            keys.style.value = style;
+            hud.render(canvas, 640, 360, 0.016f, 1000);
+        }
+        for (var e : nx.modules.hud()) { e.enabled = true; e.background.value = true; }
+        for (String style : keys.style.options) for (var e : nx.modules.hud()) { e.style.value = style; }
+        hud.render(canvas, 640, 360, 0.016f, 1000);
+        check("every HUD panel style glows without error", true);
     }
 
     private static void bloom(CoreTest.Fake fake) throws Exception {

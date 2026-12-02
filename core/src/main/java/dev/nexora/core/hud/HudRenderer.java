@@ -5,6 +5,7 @@ import dev.nexora.core.Platform.Input;
 import dev.nexora.core.gui.Canvas;
 import dev.nexora.core.media.Artwork;
 import dev.nexora.core.media.NowPlaying;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Draws HUD widgets in-game and in the editor. Strings are rebuilt only when their value changes. */
@@ -45,6 +46,7 @@ public final class HudRenderer {
             press[in.ordinal()] += (target - press[in.ordinal()]) * k;
         }
         update(nowMs);
+        measureSpeed(nowMs);
         nx.larp.advance(nowMs);
         int accent = nx.prefs.accentColor();
         dev.nexora.core.Module bloom = nx.modules.get("bloom");
@@ -65,10 +67,34 @@ public final class HudRenderer {
             e.lastX = x; e.lastY = y; e.lastW = w; e.lastH = h;
             float a = e.opacity.f();
             if (bloom.enabled && bloom.on("hud") && e.background.value && !nx.effectsPaused())
-                c.halo(x, y, w, h, 5 * s, bloom.color("color", accent) & 0xFFFFFF,
-                        (float) bloom.num("intensity") * 2 * nx.glowScale(nowMs));
+                bloom(c, e, x, y, w, h, s, bloom.color("color", accent) & 0xFFFFFF,
+                        (float) bloom.num("intensity") * 2 * nx.glowScale(nowMs), (float) bloom.num("reach"));
             draw(c, e, x, y, w, h, s, a, e.tint.resolve(accent), nowMs);
         }
+    }
+
+    /** Shapes to glow around, as {x, y, w, h, radius}; filled by bloom() and by the key layout. */
+    private List<float[]> shapes;
+
+    /**
+     * Glow that follows the real outline: one shape per key for Keystrokes, otherwise the panel itself with
+     * the corner radius of its style, so it never turns into a box around round or square parts.
+     */
+    private void bloom(Canvas c, HudElement e, float x, float y, float w, float h, float s, int rgb, float strength,
+                       float reach) {
+        List<float[]> list = new ArrayList<>();
+        if (e.id.equals("keystrokes")) {
+            shapes = list;
+            keystrokes(c, e, x, y, s, 1, 0, 0);
+            shapes = null;
+            strength *= 0.85f;
+        } else {
+            String style = e.style.value;
+            float r = style.equals("Pill") ? Math.min(h / 2, 12 * s) : style.equals("Gradient") ? 0
+                    : style.equals("Accent bar") ? 2 * s : 5 * s;
+            list.add(new float[]{x, y, w, h, r});
+        }
+        for (float[] shape : list) c.bloom(shape[0], shape[1], shape[2], shape[3], shape[4], rgb, strength, reach);
     }
 
     private void update(long now) {
@@ -130,6 +156,10 @@ public final class HudRenderer {
             case "ping": return 41 + c.textWidth(pingS, 9) + (e.on("bars") ? 18 : 0);
             case "cps": return Math.max(e.on("peak") ? 68 : 0, 34 + c.textWidth(cpsS, 9));
             case "clock": return 14 + c.textWidth(clockS, 10);
+            case "armor": return 78;
+            case "combo": return 70;
+            case "gametime": return 14 + c.textWidth(gameTime(e), 10);
+            case "speed": return 34 + c.textWidth(speedS, 9);
             case "compass": return (float) e.num("width");
             case "keystrokes": return 70;
             case "spotify": return 172;
@@ -147,6 +177,8 @@ public final class HudRenderer {
             case "fps": return e.on("graph") ? 34 : 18;
             case "cps": return e.on("peak") ? 28 : 18;
             case "compass": return 24;
+            case "armor": return 36;
+            case "combo": return 30;
             case "spotify": return 46;
             case "larp_wallet": case "larp_ticker": case "mining_rig": case "hodl_timer":
             case "fear_greed": case "halving": case "larp_news": case "pizza_index": return LarpWidgets.height(e);
@@ -157,10 +189,12 @@ public final class HudRenderer {
     }
 
     private String value(HudElement e) {
+        if (e.id.equals("speed")) return speedS;
         return e.id.equals("fps") ? fpsS : e.id.equals("ping") ? pingS : e.id.equals("cps") ? cpsS : "";
     }
 
     private static String label(HudElement e) {
+        if (e.id.equals("speed")) return "SPEED";
         return e.id.equals("fps") ? "FPS" : e.id.equals("ping") ? "PING" : e.id.equals("cps") ? "CPS" : "";
     }
 
@@ -294,12 +328,83 @@ public final class HudRenderer {
                 break;
             }
             case "clock": c.textCentered(clockS, x + w / 2, y + 4 * s, 10 * s, white); break;
+            case "gametime": c.textCentered(gameTime(e), x + w / 2, y + 4 * s, 10 * s, white); break;
+            case "armor": armor(c, e, x, y, s, a, col); break;
+            case "combo": combo(c, e, x, y, w, h, s, a, col, white, now); break;
             case "compass": compass(c, x, y, w, h, s, a, col, white); break;
             default: row(c, e, x, y, x + w - 7 * s, s, tint, white);
         }
     }
 
+    private String speedS = "0.0 b/s";
+    private double speedX, speedZ;
+    private long speedAt = -1;
+
+    /** Horizontal speed from where you were a moment ago, refreshed a few times a second. */
+    private void measureSpeed(long now) {
+        Platform p = nx.platform;
+        if (speedAt < 0 || now < speedAt) { speedAt = now; speedX = p.x(); speedZ = p.z(); return; }
+        if (now - speedAt < 250) return;
+        double dx = p.x() - speedX, dz = p.z() - speedZ, seconds = (now - speedAt) / 1000.0;
+        double v = Math.sqrt(dx * dx + dz * dz) / seconds;
+        // A teleport is not speed.
+        if (v > 100) v = 0;
+        boolean kmh = nx.modules.get("speed").pick("unit").equals("km/h");
+        speedS = Math.round((kmh ? v * 3.6 : v) * 10) / 10.0 + (kmh ? " km/h" : " b/s");
+        speedAt = now; speedX = p.x(); speedZ = p.z();
+    }
+
+    private String gameTime(HudElement e) {
+        long t = nx.platform.worldTime();
+        if (t < 0) return "--:--";
+        long hours = (t / 1000 + 6) % 24, minutes = (t % 1000) * 60 / 1000;
+        boolean twelve = e.pick("format").equals("12-hour");
+        long shown = twelve ? (hours + 11) % 12 + 1 : hours;
+        String text = (twelve ? Long.toString(shown) : two((int) shown)) + ":" + two((int) minutes) + (twelve ? (hours < 12 ? " AM" : " PM") : "");
+        return e.on("day") ? "Day " + (t / 24000 + 1) + "  " + text : text;
+    }
+
+    private static final String[] PIECES = {"H", "C", "L", "B"};
+
+    /** Four slim bars, one per armor piece, filling from the bottom. Gaps show nothing worn. */
+    private void armor(Canvas c, HudElement e, float x, float y, float s, float a, int col) {
+        int[] wear = nx.platform.armorWear();
+        for (int i = 0; i < 4; i++) {
+            float bx = x + (6 + i * 18) * s, top = y + 4 * s, tall = 18 * s;
+            int left = i < wear.length ? wear[i] : -1;
+            c.round(bx, top, 12 * s, tall, 2 * s, Canvas.alpha(0x44FFFFFF, a * 0.35f));
+            if (left >= 0) {
+                float fill = Math.max(2 * s, tall * left / 100f);
+                int tone = e.on("colors") ? (left > 55 ? GOOD : left > 25 ? FAIR : POOR) : col;
+                c.round(bx, top + tall - fill, 12 * s, fill, 2 * s, Canvas.alpha(tone, a));
+            }
+            String text = e.on("percent") ? (left < 0 ? "-" : Integer.toString(left)) : PIECES[i];
+            c.textCentered(text, bx + 6 * s, y + 25 * s, (e.on("percent") ? 5.5f : 6.5f) * s,
+                    Canvas.alpha(left < 0 ? 0xFF6E7488 : 0xFFB4B9CA, a));
+        }
+    }
+
+    /** A big counter for hits in a row that pops on each new hit and fades when the chain ends. */
+    private void combo(Canvas c, HudElement e, float x, float y, float w, float h, float s, float a, int col, int white, long now) {
+        long since = now - nx.comboAt;
+        boolean live = nx.combo > 0 && since < e.num("timeout") * 1000;
+        float fade = live ? 1 : 0.45f;
+        String count = live ? "x" + nx.combo : "x0";
+        float grow = live && e.on("pulse") ? 1 + 0.28f * Math.max(0, 1 - since / 160f) : 1;
+        float size = 14 * s * grow;
+        c.textCentered(count, x + w / 2, y + (h - size) / 2 - 3 * s, size, Canvas.alpha(live ? col : 0xFF6E7488, a * fade));
+        c.textCentered("COMBO", x + w / 2, y + h - 10 * s, 5.5f * s, Canvas.alpha(0xFFB4B9CA, a * fade));
+        if (live) {
+            float left = 1 - since / (float) (e.num("timeout") * 1000);
+            c.rect(x + 6 * s, y + h - 4 * s, (w - 12 * s) * left, 1.4f * s, Canvas.alpha(col, a));
+        }
+    }
+
     private void key(Canvas c, HudElement e, Input in, String label, String sub, float x, float y, float w, float h, float s, float a, int col) {
+        if (shapes != null) {
+            shapes.add(new float[]{x, y, w, h, e.style.value.equals("Pill") ? Math.min(w, h) / 2 : 4 * s});
+            return;
+        }
         float p = press[in.ordinal()];
         float inset = p * 0.8f * s;
         if (e.on("glow") && p > 0.02f && !nx.effectsPaused()) c.halo(x, y, w, h, 4 * s, col & 0xFFFFFF, p * a * 1.6f);

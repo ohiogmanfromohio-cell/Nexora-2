@@ -51,7 +51,7 @@ import org.lwjgl.input.Keyboard;
  * Forge 1.8.9 entry point: wires events to the shared core. The only event ever cancelled is the
  * drawing of the vanilla crosshair, while a custom one replaces it.
  */
-@Mod(modid = "nexora", name = "NEXORA", version = "0.6.1", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = "nexora", name = "NEXORA", version = "0.6.4", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class NexoraForge {
     private static final Logger LOG = LogManager.getLogger("NEXORA");
 
@@ -243,6 +243,11 @@ public final class NexoraForge {
             @Override public float get() { return level.getRainStrength(1f); }
             @Override public void set(float strength) { level.setRainStrength(strength); }
         };
+    }
+
+    @SubscribeEvent
+    public void onBlockHighlight(net.minecraftforge.client.event.DrawBlockHighlightEvent event) {
+        if (scene != null && scene.replacesBlockOutline()) event.setCanceled(true);
     }
 
     @SubscribeEvent

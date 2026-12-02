@@ -30,6 +30,10 @@ public interface Platform {
     boolean isOnline(String playerName);
     void clickSound(float volume);
     void copy(String text);
+    /** Wear left on helmet, chest, legs and boots as 0..100, or -1 for nothing worn. Empty if unknown. */
+    default int[] armorWear() { return new int[0]; }
+    /** The world's time of day in ticks (0 is sunrise), or -1 if unknown. */
+    default long worldTime() { return -1; }
     /** Whether this game version can blur the world behind menus. */
     boolean supportsBlur();
 }

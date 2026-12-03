@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.nexora.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["FogRendererMixin", "ElytraMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

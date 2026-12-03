@@ -1,0 +1,9 @@
+[{
+  "modid": "nexora",
+  "name": "NEXORA",
+  "description": "See the game differently. A cosmetic and informational visual client.",
+  "version": "${version}",
+  "mcversion": "1.8.9",
+  "logoFile": "nexora_logo.png",
+  "authorList": ["NEXORA"]
+}]

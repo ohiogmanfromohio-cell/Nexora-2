@@ -47,6 +47,7 @@ final class FeatureTest {
             values.put(Option.SMOOTH_LIGHTING, 2); values.put(Option.ENTITY_SHADOWS, 1); values.put(Option.CLOUDS, 2);
             values.put(Option.VSYNC, 1); values.put(Option.FRAME_LIMIT, 60); values.put(Option.ENTITY_DISTANCE, 100);
             values.put(Option.BIOME_BLEND, 2); values.put(Option.TRANSPARENCY, 1);
+            values.put(Option.SIMULATION_DISTANCE, 12); values.put(Option.WEATHER_RADIUS, 10);
         }
         public boolean supports(Option o) { return o != Option.ENTITY_SHADOWS; }
         public int read(Option o) { return values.get(o); }
@@ -68,6 +69,8 @@ final class FeatureTest {
         LarpTest.run(fake);
         hitboxes(fake);
         visuals064(fake);
+        visuals065(fake);
+        adaptive(fake);
         world(fake);
         suppression();
         video(fake);
@@ -341,6 +344,39 @@ final class FeatureTest {
         n.modules.get("fps_boost").enabled = false;
         settle(video);
         check("caps come back", game.values.equals(own) && n.videoChanges == 0);
+        // A launcher default of 12 simulation chunks and a 10 block rain radius gets cut down, then restored.
+        FakeVideo heavy = new FakeVideo();
+        Nexora h = new Nexora(fake, Files.createTempDirectory("nexora-heavy"), s -> { });
+        VideoOverrides heavyVideo = new VideoOverrides(h, heavy, Files.createTempDirectory("nexora-heavy-video"), s -> { });
+        Map<Option, Integer> heavyOwn = new EnumMap<>(heavy.values);
+        h.modules.get("fps_boost").enabled = true;
+        settle(heavyVideo);
+        check("boost caps simulation distance and rain radius", heavy.values.get(Option.SIMULATION_DISTANCE) == 5
+                && heavy.values.get(Option.WEATHER_RADIUS) == 3);
+        ((Setting.Slider) h.modules.get("fps_boost").setting("simulation")).set(8);
+        settle(heavyVideo);
+        check("simulation cap follows its slider", heavy.values.get(Option.SIMULATION_DISTANCE) == 8);
+        ((Setting.Toggle) h.modules.get("fps_boost").setting("distant")).value = false;
+        settle(heavyVideo);
+        check("distance options restore when switched off", heavy.values.get(Option.SIMULATION_DISTANCE) == 12
+                && heavy.values.get(Option.WEATHER_RADIUS) == 10);
+        h.modules.get("fps_boost").enabled = false;
+        settle(heavyVideo);
+        check("everything comes back", heavy.values.equals(heavyOwn));
+        // Never raises what the player already set lower.
+        FakeVideo small = new FakeVideo();
+        small.values.put(Option.SIMULATION_DISTANCE, 5);
+        Nexora sn = new Nexora(fake, Files.createTempDirectory("nexora-small"), s -> { });
+        VideoOverrides smallVideo = new VideoOverrides(sn, small, Files.createTempDirectory("nexora-small-video"), s -> { });
+        sn.modules.get("fps_boost").enabled = true;
+        ((Setting.Slider) sn.modules.get("fps_boost").setting("simulation")).set(10);
+        settle(smallVideo);
+        check("a lower player setting is never raised", small.values.get(Option.SIMULATION_DISTANCE) == 5);
+        // Phones: no helper is started and the HUD gets an honest message.
+        SystemMediaSource phone = new SystemMediaSource(SystemMediaSource.Os.MOBILE, null, s -> { });
+        check("phone reports unavailable at once", phone.current().status == NowPlaying.Status.UNAVAILABLE);
+        check("phone message is not about playerctl", phone.help().startsWith("Phones") && !phone.help().contains("playerctl"));
+        check("desktop Linux still asks for playerctl", new SystemMediaSource(SystemMediaSource.Os.LINUX, List.of("true"), s -> { }).help().contains("playerctl"));
     }
 
     private static byte[] picture(int w, int h, String format) throws Exception {
@@ -749,6 +785,237 @@ final class FeatureTest {
         Sink s = new Sink(); scene.render(v, s);
         check("0.6.4 output is finite and balanced", s.finite && s.open == 0);
         return s.vertices.size();
+    }
+
+    /** Adaptive FPS, Horizon Glow and Film Grain. */
+    private static void adaptive(CoreTest.Fake fake) throws Exception {
+        Nexora n = new Nexora(fake, Files.createTempDirectory("nexora-adaptive"), s -> { });
+        FakeVideo game = new FakeVideo();
+        game.values.put(Option.RENDER_DISTANCE, 16);
+        game.values.put(Option.FRAME_LIMIT, 260);
+        VideoOverrides video = new VideoOverrides(n, game, Files.createTempDirectory("nexora-adaptive-video"), s -> { });
+        Module a = n.modules.get("adaptive_fps");
+        check("adaptive FPS starts off", !a.enabled);
+        a.enabled = true;
+        ((Setting.Slider) a.setting("target")).set(60);
+        ((Setting.Slider) a.setting("min")).set(6);
+        fake.frames = 100;
+        for (int i = 0; i < 700; i++) video.tick();
+        check("fast game keeps your render distance", game.values.get(Option.RENDER_DISTANCE) == 16 && !n.fpsRelief);
+        fake.frames = 30;
+        for (int i = 0; i < 300; i++) video.tick();
+        int lowered = game.values.get(Option.RENDER_DISTANCE);
+        check("slow game gets a shorter render distance", lowered < 16 && lowered >= 6);
+        for (int i = 0; i < 4000; i++) video.tick();
+        check("it never goes under the floor", game.values.get(Option.RENDER_DISTANCE) == 6);
+        check("effects pause when the floor is not enough", n.fpsRelief && n.effectsPaused());
+        ((Setting.Toggle) a.setting("relief")).value = false;
+        for (int i = 0; i < 300; i++) video.tick();
+        check("effects pause can be switched off", !n.fpsRelief);
+        fake.frames = 120;
+        for (int i = 0; i < 6000; i++) video.tick();
+        check("distance climbs back when there is room", game.values.get(Option.RENDER_DISTANCE) == 16);
+        fake.frames = 30;
+        for (int i = 0; i < 500; i++) video.tick();
+        a.enabled = false;
+        settle(video);
+        check("your own distance returns when switched off", game.values.get(Option.RENDER_DISTANCE) == 16 && !n.fpsRelief);
+        // Boost and adaptive together: the lower of the two wins.
+        n.modules.get("fps_boost").enabled = true;
+        ((Setting.Slider) n.modules.get("fps_boost").setting("distance")).set(8);
+        a.enabled = true;
+        fake.frames = 100;
+        for (int i = 0; i < 400; i++) video.tick();
+        check("boost cap still applies next to adaptive", game.values.get(Option.RENDER_DISTANCE) == 8);
+        n.modules.get("fps_boost").enabled = false; a.enabled = false;
+        settle(video);
+        check("everything is restored", game.values.get(Option.RENDER_DISTANCE) == 16);
+        fake.frames = 100;
+
+        // Horizon glow shows near sunrise and sunset only.
+        Nexora u = new Nexora(fake, Files.createTempDirectory("nexora-glow"), s -> { });
+        WorldScene scene = new WorldScene(u, new WorldEffects(u));
+        u.modules.get("dusk_glow").enabled = true;
+        check("horizon glow at sunset", quadsOf(scene, sky(12300)) > 50);
+        check("horizon glow at sunrise", quadsOf(scene, sky(23200)) > 50);
+        check("no horizon glow at noon", quadsOf(scene, sky(6000)) == 0);
+        check("no horizon glow at midnight", quadsOf(scene, sky(18000)) == 0);
+        ((Setting.Toggle) u.modules.get("dusk_glow").setting("own")).value = true;
+        check("own-colour glow draws", quadsOf(scene, sky(12300)) > 50);
+        fake.overworld = false;
+        check("no horizon glow outside the overworld", quadsOf(scene, sky(12300)) == 0);
+        fake.overworld = true;
+        u.modules.get("dusk_glow").enabled = false;
+
+        // Film grain: specks that move, and stay inside the screen.
+        ScreenEffects screen = new ScreenEffects(u);
+        u.modules.get("film_grain").enabled = true;
+        CoreTest.Rec first = new CoreTest.Rec(); screen.render(first, 640, 360, 1000);
+        check("grain draws specks", first.rects >= 100);
+        ((Setting.Slider) u.modules.get("film_grain").setting("amount")).set(400);
+        CoreTest.Rec more = new CoreTest.Rec(); screen.render(more, 640, 360, 1100);
+        check("more grain, more specks", more.rects > first.rects);
+        u.modules.get("film_grain").enabled = false;
+    }
+
+    /** Largest quad count over a stretch of frames: some effects only show in part of their cycle. */
+    private static int peak(WorldScene scene, WorldView base, int frames, int step) {
+        int best = 0;
+        for (int i = 0; i < frames; i++) {
+            base.ticks = 1234 + (long) i * step;
+            best = Math.max(best, quadsOf(scene, base));
+        }
+        return best;
+    }
+
+    private static WorldView sky(long time) {
+        WorldView v = view(64); v.bodyVisible = true; v.cameraZ = -4; v.timeOfDay = time;
+        return v;
+    }
+
+    /** The 0.6.5 sky wonders, small living touches and screen effects. */
+    private static void visuals065(CoreTest.Fake fake) throws Exception {
+        Nexora u = new Nexora(fake, Files.createTempDirectory("nexora-065"), s -> { });
+        WorldScene scene = new WorldScene(u, new WorldEffects(u));
+        WorldView night = sky(18000), noon = sky(6000), dusk = sky(12800), morning = sky(1200);
+        String[] all = {"sky_halos", "eclipse", "comet", "constellations", "lightning", "butterflies", "wind_lines", "breath", "lens_flare", "raindrops"};
+        for (String id : all) check(id + " exists and starts off", u.modules.get(id) != null && !u.modules.get(id).enabled);
+        // Halos: moon at night, sun by day, and the sun part can be switched off.
+        Module halos = u.modules.get("sky_halos");
+        halos.enabled = true;
+        check("moon halo at night", quadsOf(scene, night) > 50);
+        check("sun halo by day", quadsOf(scene, noon) > 50);
+        ((Setting.Toggle) halos.setting("sun")).value = false;
+        check("no sun halo when switched off", quadsOf(scene, noon) == 0);
+        ((Setting.Toggle) halos.setting("prismatic")).value = false;
+        check("plain halo draws", quadsOf(scene, night) > 30);
+        halos.enabled = false;
+        // Eclipse: by day only, and total coverage adds the corona.
+        Module eclipse = u.modules.get("eclipse");
+        eclipse.enabled = true;
+        ((Setting.Toggle) eclipse.setting("auto")).value = false;
+        ((Setting.Slider) eclipse.setting("cover")).set(1);
+        int total = quadsOf(scene, noon);
+        ((Setting.Slider) eclipse.setting("cover")).set(0.5);
+        int partial = quadsOf(scene, noon);
+        check("eclipse draws a disc", partial > 30);
+        check("totality draws the corona", total > 80 && total != partial);
+        check("no eclipse at night", quadsOf(scene, night) == 0);
+        ((Setting.Toggle) eclipse.setting("auto")).value = true;
+        check("automatic eclipse draws", peak(scene, noon, 40, 50) > 30);
+        eclipse.enabled = false;
+        // Comet and constellations are for the night sky.
+        Module comet = u.modules.get("comet");
+        comet.enabled = true;
+        ((Setting.Toggle) comet.setting("always")).value = true;
+        check("comet crosses the night sky", quadsOf(scene, night) > 5);
+        check("comet hides in daylight", quadsOf(scene, noon) == 0);
+        ((Setting.Toggle) comet.setting("always")).value = false;
+        check("comet passes now and then", peak(scene, night, 120, 40) > 5);
+        comet.enabled = false;
+        Module groups = u.modules.get("constellations");
+        groups.enabled = true;
+        int few, many;
+        ((Setting.Slider) groups.setting("count")).set(2); few = quadsOf(scene, night);
+        ((Setting.Slider) groups.setting("count")).set(12); many = quadsOf(scene, night);
+        check("constellations draw at night", few > 10 && many > few);
+        check("no constellations by day", quadsOf(scene, noon) == 0);
+        groups.enabled = false;
+        // Distant lightning follows the rain unless told otherwise.
+        Module bolt = u.modules.get("lightning");
+        bolt.enabled = true;
+        fake.rainy = 0;
+        check("no lightning without rain", peak(scene, dusk, 150, 7) == 0);
+        fake.rainy = 1;
+        check("lightning flashes in the rain", peak(scene, dusk, 150, 7) > 20);
+        fake.rainy = 0;
+        ((Setting.Toggle) bolt.setting("rain_only")).value = false;
+        check("lightning can strike in clear weather", peak(scene, dusk, 150, 7) > 20);
+        bolt.enabled = false;
+        // Sky effects stay out of the Nether and the End.
+        fake.overworld = false;
+        for (String id : new String[]{"sky_halos", "eclipse", "comet", "constellations"}) {
+            u.modules.get(id).enabled = true;
+            check(id + " is silent outside the overworld", peak(scene, night, 10, 5) == 0 && peak(scene, noon, 10, 5) == 0);
+            u.modules.get(id).enabled = false;
+        }
+        fake.overworld = true;
+        // Butterflies by day, wind streaks, breath.
+        Module bf = u.modules.get("butterflies");
+        bf.enabled = true;
+        check("butterflies by day", quadsOf(scene, noon) > 20);
+        check("butterflies rest at night", quadsOf(scene, night) == 0);
+        ((Setting.Toggle) bf.setting("night")).value = true;
+        check("butterflies can fly at night", quadsOf(scene, night) > 20);
+        ((Setting.Slider) bf.setting("amount")).set(24);
+        check("more butterflies, more quads", quadsOf(scene, noon) > 100);
+        bf.enabled = false;
+        Module wind = u.modules.get("wind_lines");
+        wind.enabled = true;
+        check("wind streaks draw", peak(scene, noon, 20, 8) > 10);
+        ((Setting.Toggle) wind.setting("shift")).value = false;
+        check("fixed-direction wind draws", peak(scene, noon, 20, 8) > 10);
+        wind.enabled = false;
+        Module breath = u.modules.get("breath");
+        breath.enabled = true;
+        fake.rainy = 0;
+        check("no breath on a warm day", peak(scene, noon, 40, 3) == 0);
+        check("breath on a cold night", peak(scene, night, 40, 3) > 1);
+        fake.rainy = 1;
+        check("breath in the rain", peak(scene, noon, 40, 3) > 1);
+        fake.rainy = 0;
+        ((Setting.Toggle) breath.setting("cold")).value = false;
+        check("breath any time when asked", peak(scene, noon, 40, 3) > 1);
+        WorldView hidden = sky(6000); hidden.bodyVisible = false;
+        check("no breath while invisible", peak(scene, hidden, 40, 3) == 0);
+        breath.enabled = false;
+
+        // Screen effects.
+        ScreenEffects screen = new ScreenEffects(u);
+        Module flare = u.modules.get("lens_flare");
+        flare.enabled = true;
+        fake.time = 1000;
+        double angle = SkyMath.celestialAngle(1000, 0) * Math.PI * 2, elevation = Math.toDegrees(Math.asin(Math.cos(angle)));
+        fake.yw = -90; fake.pt = (float) -elevation;
+        CoreTest.Rec toward = new CoreTest.Rec(); screen.render(toward, 640, 360, 1000);
+        check("lens flare when the sun is in view", toward.rects > 30);
+        fake.yw = 90;
+        CoreTest.Rec away = new CoreTest.Rec(); screen.render(away, 640, 360, 1100);
+        check("no flare looking away", away.rects == 0);
+        fake.yw = -90; fake.rainy = 1;
+        CoreTest.Rec rainy = new CoreTest.Rec(); screen.render(rainy, 640, 360, 1200);
+        check("rain dims the flare", rainy.rects < toward.rects);
+        fake.rainy = 0; fake.overworld = false;
+        CoreTest.Rec nether = new CoreTest.Rec(); screen.render(nether, 640, 360, 1300);
+        check("no flare outside the overworld", nether.rects == 0);
+        fake.overworld = true; fake.time = 18000;
+        CoreTest.Rec dark = new CoreTest.Rec(); screen.render(dark, 640, 360, 1400);
+        check("no flare at night", dark.rects == 0);
+        ((Setting.Toggle) flare.setting("ghosts")).value = false;
+        ((Setting.Toggle) flare.setting("streak")).value = false;
+        fake.time = 1000;
+        CoreTest.Rec plain = new CoreTest.Rec(); screen.render(plain, 640, 360, 1500);
+        check("flare options remove parts", plain.rects > 0 && plain.rects < toward.rects);
+        flare.enabled = false;
+        Module drops = u.modules.get("raindrops");
+        drops.enabled = true;
+        fake.rainy = 0;
+        CoreTest.Rec dry = new CoreTest.Rec(); screen.render(dry, 640, 360, 2000);
+        check("no drops in dry weather", dry.rects == 0);
+        fake.rainy = 1;
+        int most = 0; long t = 2000;
+        for (int i = 0; i < 60; i++) { t += 100; CoreTest.Rec r = new CoreTest.Rec(); screen.render(r, 640, 360, t); most = Math.max(most, r.rects); }
+        check("drops gather on the screen in rain", most > 20);
+        fake.rainy = 0;
+        int after = 0;
+        for (int i = 0; i < 400; i++) { t += 100; CoreTest.Rec r = new CoreTest.Rec(); screen.render(r, 640, 360, t); after = r.rects; }
+        check("drops dry up after the rain", after == 0);
+        ((Setting.Toggle) drops.setting("rain_only")).value = false;
+        CoreTest.Rec always = new CoreTest.Rec();
+        for (int i = 0; i < 30; i++) { t += 100; always = new CoreTest.Rec(); screen.render(always, 640, 360, t); }
+        check("drops can be always on", always.rects > 0);
+        drops.enabled = false;
+        fake.time = -1; fake.yw = 0; fake.pt = -40;
     }
 
     /** The 0.6.4 sky, ground and screen visuals and the new HUD widgets. */

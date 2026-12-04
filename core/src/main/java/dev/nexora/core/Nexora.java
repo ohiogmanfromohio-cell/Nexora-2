@@ -53,13 +53,16 @@ public final class Nexora {
         return wingsDrawn && wings.enabled && wings.on("elytra") && !effectsPaused();
     }
 
+    /** Set by Adaptive FPS while the frame rate stays under target even at the lowest render distance. */
+    public volatile boolean fpsRelief;
+
     private float light = -1;
     private long lightAt;
 
     /** True while FPS Boost asks NEXORA's own effects to stop. */
     public boolean effectsPaused() {
         Module boost = modules.get("fps_boost");
-        return boost.enabled && boost.on("effects");
+        return fpsRelief || (boost.enabled && boost.on("effects"));
     }
 
     /**

@@ -10,7 +10,11 @@ public interface VideoOptions {
         FRAME_LIMIT,
         /** Entity draw distance in percent. */
         ENTITY_DISTANCE,
-        BIOME_BLEND, TRANSPARENCY
+        BIOME_BLEND, TRANSPARENCY,
+        /** How far from you the world is simulated; only ever capped. */
+        SIMULATION_DISTANCE,
+        /** How far rain and snow are drawn around you; only ever capped. */
+        WEATHER_RADIUS
     }
 
     boolean supports(Option option);

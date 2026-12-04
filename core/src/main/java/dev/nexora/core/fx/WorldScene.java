@@ -21,6 +21,8 @@ public final class WorldScene {
     private final HitboxArt hitboxes;
     private final GroundArt groundArt;
     private final Wonders wonders;
+    private final Skylights skylights;
+    private final Critters critters;
     private final Module rays, circles, drift;
     private double ground = Double.NaN, lastTime;
     private double time;
@@ -37,6 +39,8 @@ public final class WorldScene {
         hitboxes = new HitboxArt(nx, q);
         groundArt = new GroundArt(nx, effects, q);
         wonders = new Wonders(nx, q);
+        skylights = new Skylights(nx, q);
+        critters = new Critters(nx, q);
         rays = nx.modules.get("sun_rays");
         circles = nx.modules.get("jump_circles"); drift = nx.modules.get("drift");
     }
@@ -50,7 +54,8 @@ public final class WorldScene {
     private static final String[] ALWAYS = {"sky", "sun_rays", "mist", "drift", "weather", "glow", "coins",
             "coin_crown", "coin_rain", "candles",
             "aurora_pillars", "aurora_corona", "starfield", "shooting_stars", "fireflies", "petals", "btc_moon", "laser_eyes",
-            "wings", "hitboxes", "rainbow", "milky_way", "sky_planet", "dust_motes", "bubbles", "ground_ring", "block_outline"};
+            "wings", "hitboxes", "rainbow", "milky_way", "sky_planet", "dust_motes", "bubbles", "ground_ring", "block_outline",
+            "dusk_glow", "sky_halos", "eclipse", "comet", "constellations", "lightning", "butterflies", "wind_lines", "breath"};
 
     /** True while Block Outline draws the highlight itself, so the platform should skip the game's. */
     public boolean replacesBlockOutline() { return !nx.effectsPaused() && groundArt.replacesOutline(); }
@@ -81,12 +86,14 @@ public final class WorldScene {
         atmosphere.sky(v, time);
         auroras.render(v, time);
         if (wonders.any()) wonders.render(v, time);
+        if (skylights.any()) skylights.render(v, time);
         larpSky.moon(v, time);
         if (rays.enabled) rays();
         if (atmosphere.mist.enabled) atmosphere.mist(v, time, ground);
         if (circles.enabled) circles();
         if (drift.enabled) drift();
         atmosphere.close(v, time, ground);
+        if (critters.any()) critters.render(v, time, ground);
         body.render(v, time);
         groundArt.render(v, time, ground);
         hitboxes.render(v, time);

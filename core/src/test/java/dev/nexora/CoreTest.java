@@ -35,14 +35,15 @@ public final class CoreTest {
         final Set<Input> down = EnumSet.noneOf(Input.class);
         int clicks;
         public String username() { return "Tester"; } public boolean inWorld() { return true; } public String session() { return "Test"; }
-        public int fps() { return 100; } public int ping() { return 20; }
+        int frames = 100; public int fps() { return frames; } public int ping() { return 20; }
         double px = -0.5; public double x() { return px; } public double y() { return 64; } public double z() { return 10; }
-        public float yaw() { return 0; } public float pitch() { return -40; } float hp = 20; public float health() { return hp; }
+        float yw = 0, pt = -40; public float yaw() { return yw; } public float pitch() { return pt; } float hp = 20; public float health() { return hp; }
         boolean sprint; public boolean sprinting() { return sprint; } public boolean sneaking() { return false; }
         public boolean pressed(Input i) { return down.contains(i); }
         public boolean isOnline(String n) { return false; } public void clickSound(float v) { clicks++; } public void copy(String t) { }
         int[] armor = new int[0]; long time = -1;
         public int[] armorWear() { return armor; } public long worldTime() { return time; }
+        float rainy; boolean overworld = true; public float rain() { return rainy; } public boolean overworld() { return overworld; }
         boolean blur = true; public boolean supportsBlur() { return blur; }
         float light = 1; public float ambient() { return light; }
         boolean cooldown = true; public boolean hasAttackCooldown() { return cooldown; } public float attackCooldown() { return -1; }

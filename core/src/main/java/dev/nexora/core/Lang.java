@@ -49,6 +49,7 @@ public final class Lang {
         put("Can't read Spotify", "No se puede leer Spotify", "Нет доступа к Spotify");
         put("Needs Windows 10 or newer", "Requiere Windows 10 o posterior", "Нужна Windows 10 или новее");
         put("Allow control of Spotify in macOS", "Permite controlar Spotify en macOS", "Разрешите управление Spotify в macOS");
+        put("Phones cannot share Spotify with the game", "Los móviles no pueden compartir Spotify con el juego", "Телефон не может передать Spotify в игру");
         put("Install playerctl to use this", "Instala playerctl para usarlo", "Установите playerctl");
         put("modules active", "módulos activos", "модулей включено");
                 put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");

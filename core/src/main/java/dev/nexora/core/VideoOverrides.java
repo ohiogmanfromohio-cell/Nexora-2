@@ -28,6 +28,10 @@ public final class VideoOverrides {
     private final Consumer<String> log;
     private final Map<Option, Integer> originals = new EnumMap<>(Option.class);
     private final Map<Option, Integer> written = new EnumMap<>(Option.class);
+    // Adaptive FPS: the render distance it currently asks for, and a running average of the frame rate.
+    private int level = -1, sampleCount, cooldown = ADAPT_WARMUP;
+    private long sampleSum;
+    private static final int ADAPT_WINDOW = 100, ADAPT_WARMUP = 200, ADAPT_COOLDOWN = 200;
     private String lastRequest = "";
     private int stable;
 
@@ -52,15 +56,67 @@ public final class VideoOverrides {
                 want.put(Option.VSYNC, 0);
                 want.put(Option.FRAME_LIMIT, 0);
             }
+            if (boost.on("distant")) {
+                want.put(Option.SIMULATION_DISTANCE, (int) boost.num("simulation"));
+                want.put(Option.WEATHER_RADIUS, 3);
+            }
             if (boost.on("details")) {
                 want.put(Option.ENTITY_DISTANCE, 0);
                 want.put(Option.BIOME_BLEND, 0);
                 want.put(Option.TRANSPARENCY, 0);
             }
         }
+        Integer dynamic = adaptive();
+        if (dynamic != null) {
+            Integer boosted = want.get(Option.RENDER_DISTANCE);
+            want.put(Option.RENDER_DISTANCE, boosted == null ? dynamic : Math.min(boosted, dynamic));
+        }
         if (nx.modules.get("no_clouds").enabled) want.put(Option.CLOUDS, 0);
         for (Option o : Option.values()) if (!video.supports(o)) want.remove(o);
         return want;
+    }
+
+    /**
+     * Adaptive FPS: watches the frame rate and moves the render distance between the player's own value
+     * (the ceiling, never exceeded) and a floor. Returns the distance to ask for, or null when switched off.
+     */
+    private Integer adaptive() {
+        Module a = nx.modules.get("adaptive_fps");
+        if (!a.enabled || !video.supports(Option.RENDER_DISTANCE)) {
+            level = -1; sampleCount = 0; sampleSum = 0; cooldown = ADAPT_WARMUP;
+            nx.fpsRelief = false;
+            return null;
+        }
+        Integer own = originals.get(Option.RENDER_DISTANCE);
+        int ceiling = own != null ? own : video.read(Option.RENDER_DISTANCE);
+        int floor = Math.min(ceiling, (int) a.num("min"));
+        if (level < 0 || level > ceiling) level = ceiling;
+        sampleSum += nx.platform.fps(); sampleCount++;
+        if (cooldown > 0) cooldown--;
+        if (sampleCount >= ADAPT_WINDOW) {
+            double average = sampleSum / (double) sampleCount;
+            sampleSum = 0; sampleCount = 0;
+            double target = a.num("target");
+            // A frame cap below the target is what the game can reach at most.
+            if (video.supports(Option.FRAME_LIMIT) && !originals.containsKey(Option.FRAME_LIMIT)) {
+                int cap = video.read(Option.FRAME_LIMIT);
+                if (cap > 0 && cap < video.lowest(Option.FRAME_LIMIT)) target = Math.min(target, cap);
+            }
+            double low = target * (1 - a.num("tolerance") / 100.0);
+            if (average > 0 && average < low) {
+                if (cooldown == 0 && level > floor) {
+                    // About one chunk for every 7 percent short of the target, at most four at once.
+                    int drop = Math.max(1, Math.min(4, (int) Math.round((target - average) / target * 100 / 7)));
+                    level = Math.max(floor, level - drop);
+                    cooldown = ADAPT_COOLDOWN;
+                }
+                nx.fpsRelief = a.on("relief") && level <= floor;
+            } else if (average >= target * 0.97) {
+                nx.fpsRelief = false;
+                if (cooldown == 0 && level < ceiling) { level++; cooldown = ADAPT_COOLDOWN; }
+            }
+        }
+        return level;
     }
 
     /** Call once per game tick. */
@@ -84,7 +140,7 @@ public final class VideoOverrides {
             if (original == null) continue;
             int now = video.read(o);
             if (want.containsKey(o)) {
-                boolean distance = o == Option.RENDER_DISTANCE;
+                boolean distance = o == Option.RENDER_DISTANCE || o == Option.SIMULATION_DISTANCE || o == Option.WEATHER_RADIUS;
                 // Render distance is only ever capped: never above the player's own value.
                 int target = distance ? Math.min(original, want.get(o)) : video.lowest(o);
                 Integer mine = written.get(o);

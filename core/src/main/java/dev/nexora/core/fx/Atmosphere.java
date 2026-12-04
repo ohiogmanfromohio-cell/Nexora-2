@@ -376,3 +376,125 @@ final class Precipitation {
         }
     }
 }
+
+/** Butterflies, wind streaks and frosty breath: small living touches close to the player. */
+final class Critters {
+    private static final double TAU = Math.PI * 2;
+    private static final int[] WINGS = {0xFFB23A, 0x6FB7FF, 0xFF7AB6, 0xFFF06A, 0xB48CFF, 0x7EE08A};
+    private final Nexora nx;
+    private final Quads q;
+    final Module butterflies, wind, breath;
+    private WorldView view;
+    private double time, ground;
+
+    Critters(Nexora nx, Quads q) {
+        this.nx = nx; this.q = q;
+        butterflies = nx.modules.get("butterflies"); wind = nx.modules.get("wind_lines"); breath = nx.modules.get("breath");
+    }
+
+    boolean any() { return butterflies.enabled || wind.enabled || breath.enabled; }
+
+    private static double hash(int i, int salt) { return BodyEffects.hash(i, salt); }
+
+    private static double wrap(double v, double span) { return v - Math.floor(v / span + 0.5) * span; }
+
+    private double night() {
+        double day = SkyMath.dayFactor(SkyMath.celestialAngle(view.timeOfDay, view.partial));
+        return 1 - 0.85 * clamp((day - 0.2) / 0.8);
+    }
+
+    void render(WorldView v, double seconds, double groundHeight) {
+        view = v; time = seconds; ground = groundHeight;
+        if (butterflies.enabled) butterflies();
+        if (wind.enabled) wind();
+        if (breath.enabled && v.bodyVisible) breath();
+    }
+
+    // ---------------------------------------------------------------- butterflies
+
+    private void butterflies() {
+        double fade = butterflies.on("night") ? 1 : clamp((0.75 - night()) / 0.35);
+        if (fade <= 0.02) return;
+        int count = (int) butterflies.num("amount");
+        double size = butterflies.num("size"), speed = butterflies.num("speed"), reach = 8;
+        for (int i = 0; i < count; i++) {
+            double w1 = 0.21 * speed, w2 = 0.17 * speed, p1 = i * 1.7, p2 = i * 2.3;
+            double wanderX = Math.sin(time * w1 + p1) * 3, wanderZ = Math.cos(time * w2 + p2) * 3;
+            double x = wrap(hash(i, 151) * reach * 2 + wanderX - view.x, reach * 2);
+            double z = wrap(hash(i, 152) * reach * 2 + wanderZ - view.z, reach * 2);
+            double vx = Math.cos(time * w1 + p1) * w1 * 3, vz = -Math.sin(time * w2 + p2) * w2 * 3;
+            double speedNow = Math.sqrt(vx * vx + vz * vz);
+            double hx = speedNow < 1e-4 ? 1 : vx / speedNow, hz = speedNow < 1e-4 ? 0 : vz / speedNow;
+            double y = ground - view.y + 0.7 + 1.1 * hash(i, 153) + 0.35 * Math.sin(time * 2.2 * speed + i * 3);
+            double edge = clamp((reach - Math.max(Math.abs(x), Math.abs(z))) / 2.5);
+            double alpha = fade * edge * q.near(x, y, z);
+            if (alpha <= 0.02) continue;
+            int color = WINGS[i % WINGS.length];
+            int inner = argb(mix(color, 0x000000, 0.35), alpha), outer = argb(color, alpha * 0.95);
+            double flap = Math.sin(time * (13 + 4 * hash(i, 154)) * speed + i);
+            double angle = 0.15 + 0.95 * (0.5 + 0.5 * flap), span = 0.13 * size;
+            double out = Math.cos(angle) * span, up = Math.sin(angle) * span;
+            double sx = -hz, sz = hx;
+            for (int side = -1; side <= 1; side += 2) {
+                double ox = sx * out * side, oz = sz * out * side;
+                q.point(0, x + hx * 0.06 * size, y, z + hz * 0.06 * size, inner);
+                q.point(1, x - hx * 0.05 * size, y, z - hz * 0.05 * size, inner);
+                q.point(2, x - hx * 0.09 * size + ox, y + up, z - hz * 0.09 * size + oz, outer);
+                q.point(3, x + hx * 0.1 * size + ox, y + up, z + hz * 0.1 * size + oz, outer);
+                q.turnToViewer();
+            }
+            q.sparkle(x, y, z, 0.016 * size, argb(0x2A2A2A, alpha));
+        }
+    }
+
+    // ---------------------------------------------------------------- wind lines
+
+    private void wind() {
+        int count = (int) wind.num("amount"), color = wind.color("color", nx.prefs.accentColor()) & 0xFFFFFF;
+        double length = wind.num("length"), speed = wind.num("speed"), opacity = wind.num("opacity"), reach = 9;
+        double angle = wind.on("shift") ? time * 0.03 + Math.sin(time * 0.11) * 0.8 : Math.toRadians(wind.num("direction"));
+        double wx = Math.cos(angle), wz = Math.sin(angle);
+        for (int i = 0; i < count; i++) {
+            double life = 1.8 + 1.2 * hash(i, 161);
+            double cycle = time * speed / life + hash(i, 162), phase = cycle - Math.floor(cycle);
+            int seed = i * 37 + (int) Math.floor(cycle);
+            double x0 = wrap(hash(seed, 163) * reach * 2 - view.x, reach * 2), z0 = wrap(hash(seed, 164) * reach * 2 - view.z, reach * 2);
+            double y = ground - view.y + 0.3 + hash(seed, 165) * 3;
+            double travel = phase * 6 * speed;
+            double edge = clamp((reach - Math.max(Math.abs(x0), Math.abs(z0))) / 3);
+            double alpha = Math.sin(Math.PI * phase) * opacity * edge;
+            if (alpha <= 0.02) continue;
+            double[] last = null;
+            for (int s = 0; s <= 3; s++) {
+                double t = s / 3.0, along = travel + t * length;
+                double[] p = {x0 + wx * along, y + Math.sin(t * TAU + phase * 6) * 0.1 * length * 0.4, z0 + wz * along};
+                if (last != null) {
+                    double t0 = (s - 1) / 3.0;
+                    q.streak(last[0], last[1], last[2], p[0], p[1], p[2], 0.012, color,
+                            alpha * Math.sin(Math.PI * t0) * q.near(last[0], last[1], last[2]), alpha * Math.sin(Math.PI * t) * q.near(p[0], p[1], p[2]));
+                }
+                last = p;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- frosty breath
+
+    private void breath() {
+        double cold = breath.on("cold") ? Math.max(clamp((night() - 0.5) / 0.4), nx.platform.rain()) : 1;
+        if (cold <= 0.02) return;
+        double period = breath.num("interval"), cycle = time % period, size = breath.num("size");
+        int color = breath.color("color", nx.prefs.accentColor()) & 0xFFFFFF;
+        double yaw = Math.toRadians(view.yaw), pitch = Math.toRadians(view.pitch);
+        double fx = -Math.sin(yaw) * Math.cos(pitch), fy = -Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+        for (int k = 0; k < 5; k++) {
+            double age = cycle - k * 0.12;
+            if (age < 0 || age > 1.6) continue;
+            double t = age / 1.6, out = 0.22 + t * 1.1;
+            double x = fx * out + Math.sin(age * 3 + k) * 0.04 * t, y = fy * out - 0.2 + 0.28 * t, z = fz * out + Math.cos(age * 2.4 + k) * 0.04 * t;
+            double alpha = Math.pow(1 - t, 1.5) * 0.3 * cold * Math.min(1, t * 8) * q.near(x, y, z);
+            if (alpha <= 0.01) continue;
+            q.glow(x, y, z, (0.05 + 0.15 * t) * size, argb(color, alpha));
+        }
+    }
+}

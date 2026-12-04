@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  * Windows PowerShell with the system media controls, AppleScript on macOS, playerctl on Linux.
  */
 public final class SystemMediaSource implements MediaSource {
-    public enum Os { WINDOWS, MAC, LINUX }
+    public enum Os { WINDOWS, MAC, LINUX, /** Phone and tablet launchers, which report Linux but have no Spotify desktop app to ask. */ MOBILE }
 
     private static final long IDLE_MS = 20_000, RETRY_MS = 15_000, POLL_MS = 1000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -57,10 +57,25 @@ public final class SystemMediaSource implements MediaSource {
 
     private static Os detect() {
         String os = java.lang.System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (isMobile(os)) return Os.MOBILE;
         return os.startsWith("windows") ? Os.WINDOWS : os.startsWith("mac") ? Os.MAC : Os.LINUX;
     }
 
+    /** Android launchers (Pojav, Zalith, FCL and the like) run the game as plain Linux, so look for their marks. */
+    static boolean isMobile(String osName) {
+        if (osName.contains("android")) return true;
+        String vendor = java.lang.System.getProperty("java.vendor", "") + java.lang.System.getProperty("java.vm.vendor", "")
+                + java.lang.System.getProperty("java.vm.name", "");
+        if (vendor.toLowerCase(Locale.ROOT).contains("android")) return true;
+        for (String name : java.lang.System.getenv().keySet()) {
+            if (name.startsWith("POJAV") || name.startsWith("FCL_") || name.startsWith("ZALITH") || name.startsWith("ZL_")
+                    || name.startsWith("MOBILEGLUES") || name.equals("ANDROID_ROOT") || name.equals("ANDROID_DATA")) return true;
+        }
+        return false;
+    }
+
     private static List<String> defaultCommand(Os system) {
+        if (system == Os.MOBILE) return Arrays.asList("true");
         if (system == Os.WINDOWS) {
             String root = java.lang.System.getenv("SystemRoot");
             File shell = new File(root == null ? "C:\\Windows" : root, "System32\\WindowsPowerShell\\v1.0\\powershell.exe");
@@ -76,12 +91,15 @@ public final class SystemMediaSource implements MediaSource {
     @Override public String help() {
         if (system == Os.WINDOWS) return "Needs Windows 10 or newer";
         if (system == Os.MAC) return "Allow control of Spotify in macOS";
+        if (system == Os.MOBILE) return "Phones cannot share Spotify with the game";
         return "Install playerctl to use this";
     }
 
     @Override public synchronized NowPlaying current() {
         long now = java.lang.System.currentTimeMillis();
         wantedAt = now;
+        // Nothing on a phone can be asked, so say so at once instead of starting a helper that cannot work.
+        if (system == Os.MOBILE) return NowPlaying.of(NowPlaying.Status.UNAVAILABLE);
         if (worker == null || !worker.isAlive()) {
             if (failedAt != 0 && now - failedAt < RETRY_MS) return latest;
             latest = NowPlaying.of(NowPlaying.Status.CONNECTING);

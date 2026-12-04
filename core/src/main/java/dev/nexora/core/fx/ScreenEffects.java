@@ -11,7 +11,9 @@ public final class ScreenEffects {
     private final Nexora nx;
     private float time;
     private long hitAt = -1;
-    private final Module bloom, marker, vignette, wash, hurt, bars, speedLines;
+    private final Module bloom, marker, vignette, wash, hurt, bars, speedLines, flare, drops, grain;
+    private double wet;
+    private long lastDrop = -1;
     private float lastHealth = -1;
     private long hurtAt = -100000;
     private double lastX, lastY, lastZ, speed;
@@ -22,6 +24,7 @@ public final class ScreenEffects {
         bloom = nx.modules.get("bloom"); marker = nx.modules.get("hit_marker");
         vignette = nx.modules.get("vignette"); wash = nx.modules.get("color_wash");
         hurt = nx.modules.get("hurt_flash"); bars = nx.modules.get("cinema_bars"); speedLines = nx.modules.get("speed_lines");
+        flare = nx.modules.get("lens_flare"); drops = nx.modules.get("raindrops"); grain = nx.modules.get("film_grain");
     }
 
     public void hit(long nowMs) {
@@ -164,6 +167,92 @@ public final class ScreenEffects {
         }
     }
 
+    /** Light streaks and soft rings that appear when the sun is in view. */
+    private void lensFlare(Canvas c, float sw, float sh) {
+        long clock = nx.platform.worldTime();
+        if (clock < 0 || !nx.platform.overworld()) return;
+        double angle = SkyMath.celestialAngle(clock, 0) * Math.PI * 2;
+        double sx = -Math.sin(angle), sy = Math.cos(angle);
+        double yaw = Math.toRadians(nx.platform.yaw()), pitch = Math.toRadians(nx.platform.pitch());
+        double fx = -Math.sin(yaw) * Math.cos(pitch), fy = -Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+        double rx = -Math.cos(yaw), rz = -Math.sin(yaw);
+        double ux = -rz * fy, uy = rz * fx - rx * fz;
+        double depth = sx * fx + sy * fy;
+        if (depth < 0.05) return;
+        double tan = Math.tan(Math.toRadians(nx.platform.fov()) / 2), aspect = sw / sh;
+        double ndcX = (sx * rx) / (depth * tan * aspect), ndcY = (sx * ux + sy * uy) / (depth * tan);
+        double edge = Math.max(Math.abs(ndcX), Math.abs(ndcY));
+        double seen = Math.max(0, Math.min(1, (1.25 - edge) / 0.25)) * Math.max(0, Math.min(1, (sy + 0.02) / 0.1));
+        seen *= 1 - 0.8 * nx.platform.rain();
+        double power = seen * flare.num("strength");
+        if (power <= 0.02) return;
+        float cx = (float) (sw / 2 * (1 + ndcX)), cy = (float) (sh / 2 * (1 - ndcY)), unit = sh * 0.07f * (float) flare.num("size");
+        int color = tint(flare) & 0xFFFFFF;
+        for (int i = 16; i >= 1; i--) {
+            float rad = unit * (0.2f + 0.11f * i), fall = 1 - i / 17f;
+            c.round(cx - rad, cy - rad, rad * 2, rad * 2, rad, Canvas.alpha(0xFF000000 | color, (float) power * 0.2f * fall * fall));
+        }
+        c.round(cx - unit * 0.25f, cy - unit * 0.25f, unit * 0.5f, unit * 0.5f, unit * 0.25f, Canvas.alpha(0xFFFFFFFF, (float) power * 0.6f));
+        if (flare.on("streak")) {
+            float len = sw * 0.35f * (float) flare.num("size");
+            for (int i = 0; i < 12; i++) {
+                float f = 1 - i / 12f;
+                c.rect(cx - len * f, cy - 0.6f, len * 2 * f, 1.2f, Canvas.alpha(0xFF000000 | color, (float) power * 0.07f));
+            }
+        }
+        if (flare.on("ghosts")) {
+            float mx = sw / 2 - cx, my = sh / 2 - cy;
+            float[] where = {0.35f, 0.7f, 1.15f, 1.6f}, radius = {0.9f, 0.55f, 1.3f, 0.7f}, fade = {0.5f, 0.7f, 0.4f, 0.5f};
+            int[] tone = {0xFFB0D0, 0xB0E0FF, 0xFFE0A0, 0xC0FFC8};
+            for (int i = 0; i < where.length; i++) {
+                float gx = cx + mx * where[i], gy = cy + my * where[i], gr = unit * radius[i];
+                c.outline(gx - gr, gy - gr, gr * 2, gr * 2, gr, Canvas.alpha(0xFF000000 | tone[i], (float) power * fade[i] * 1.1f));
+                c.round(gx - gr * 0.6f, gy - gr * 0.6f, gr * 1.2f, gr * 1.2f, gr * 0.6f, Canvas.alpha(0xFF000000 | tone[i], (float) power * fade[i] * 0.3f));
+            }
+        }
+    }
+
+    /** Tiny specks that jump to new places about fifteen times a second. */
+    private void filmGrain(Canvas c, float sw, float sh, long now) {
+        int count = (int) grain.num("amount"), frame = (int) (now / 66);
+        float size = Math.max(1, (float) grain.num("size") * sh / 360f), opacity = (float) grain.num("opacity");
+        boolean warm = grain.on("tinted");
+        for (int i = 0; i < count; i++) {
+            float x = (float) BodyEffects.hash(i, frame * 3 + 1) * sw, y = (float) BodyEffects.hash(i, frame * 3 + 2) * sh;
+            boolean light = BodyEffects.hash(i, frame * 3 + 3) > 0.5;
+            int rgb = light ? (warm ? 0xFFE8CC : 0xFFFFFF) : (warm ? 0x30241A : 0x000000);
+            c.rect(x, y, size, size, Canvas.alpha(0xFF000000 | rgb, opacity * (0.5f + 0.5f * (float) BodyEffects.hash(i, frame + 9))));
+        }
+    }
+
+    /** Drops that swell on the glass and then run down it. They linger a while after the rain stops. */
+    private void raindrops(Canvas c, float sw, float sh, long now) {
+        double dt = lastDrop < 0 ? 0 : Math.min(0.25, (now - lastDrop) / 1000.0);
+        lastDrop = now;
+        double target = drops.on("rain_only") ? Math.min(1, nx.platform.rain() * 1.4) : 1;
+        wet += (target - wet) * Math.min(1, dt * (target > wet ? 1.5 : 0.3));
+        if (wet < 0.03) return;
+        int count = (int) drops.num("amount"), color = tint(drops) & 0xFFFFFF;
+        float scale = sh / 360f, size = (float) drops.num("size"), opacity = (float) (drops.num("opacity") * wet);
+        for (int i = 0; i < count; i++) {
+            double life = 4500 + 3000 * BodyEffects.hash(i, 171), cycle = now / life + BodyEffects.hash(i, 172), slot = Math.floor(cycle);
+            float phase = (float) (cycle - slot);
+            int seed = i * 41 + (int) slot;
+            if (BodyEffects.hash(seed, 173) > wet + 0.1) continue;
+            float x = (float) BodyEffects.hash(seed, 174) * sw, y0 = (float) BodyEffects.hash(seed, 175) * sh * 0.75f;
+            float r = (1.6f + 3.2f * (float) BodyEffects.hash(seed, 176)) * size * scale;
+            float grow = Math.min(1, phase / 0.15f), slide = Math.max(0, (phase - 0.55f) / 0.45f);
+            float y = y0 + slide * slide * sh * 0.35f;
+            float a = opacity * Math.min(1, (1 - phase) / 0.1f);
+            if (a <= 0.02f) continue;
+            if (slide > 0) c.line(x, y0, x, y, r * 0.45f, Canvas.alpha(0xFF000000 | color, a * 0.22f));
+            float rr = r * grow;
+            c.round(x - rr * 0.8f, y - rr, rr * 1.6f, rr * 2, rr * 0.8f, Canvas.alpha(0xFF000000 | color, a * 0.3f));
+            c.outline(x - rr * 0.8f, y - rr, rr * 1.6f, rr * 2, rr * 0.8f, Canvas.alpha(0xFF000000 | color, a * 0.35f));
+            c.rect(x - rr * 0.4f, y - rr * 0.55f, Math.max(1, rr * 0.35f), Math.max(1, rr * 0.35f), Canvas.alpha(0xFFFFFFFF, a * 0.75f));
+        }
+    }
+
     private int tint(Module m) { return m.color("color", nx.prefs.accentColor()); }
 
     public void render(Canvas c, float sw, float sh, long now) {
@@ -173,6 +262,9 @@ public final class ScreenEffects {
         if (wash.enabled) wash(c, sw, sh);
         if (vignette.enabled) vignette(c, sw, sh);
         if (speedLines.enabled) speedLines(c, sw, sh, now);
+        if (flare.enabled) lensFlare(c, sw, sh);
+        if (drops.enabled) raindrops(c, sw, sh, now);
+        if (grain.enabled) filmGrain(c, sw, sh, now);
         if (hurt.enabled) hurtFlash(c, sw, sh, now);
         if (bars.enabled) {
             float tall = sh * (float) bars.num("size");

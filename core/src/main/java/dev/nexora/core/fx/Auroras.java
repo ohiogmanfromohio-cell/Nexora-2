@@ -435,3 +435,261 @@ final class Wonders {
         return q.onFace(x, y, z, across, up);
     }
 }
+
+/** Sun and moon halos, eclipse, comet, constellations and distant lightning: far-off sky decoration. */
+final class Skylights {
+    private static final double TAU = Math.PI * 2;
+    private final Nexora nx;
+    private final Quads q;
+    private final Module halos, eclipse, comet, constellations, lightning, dusk;
+    private WorldView view;
+    private double time;
+
+    Skylights(Nexora nx, Quads q) {
+        this.nx = nx; this.q = q;
+        halos = nx.modules.get("sky_halos"); eclipse = nx.modules.get("eclipse"); comet = nx.modules.get("comet");
+        constellations = nx.modules.get("constellations"); lightning = nx.modules.get("lightning"); dusk = nx.modules.get("dusk_glow");
+    }
+
+    boolean any() { return halos.enabled || eclipse.enabled || comet.enabled || constellations.enabled || lightning.enabled || dusk.enabled; }
+
+    private int rgb(Module m, String id) { return m.color(id, nx.prefs.accentColor()) & 0xFFFFFF; }
+
+    private static double hash(int i, int salt) { return BodyEffects.hash(i, salt); }
+
+    private double night() {
+        double day = SkyMath.dayFactor(SkyMath.celestialAngle(view.timeOfDay, view.partial));
+        return clamp((0.75 - day) / 0.6);
+    }
+
+    /** Direction of the sun in the sky; the moon is the opposite way. */
+    private double[] sun() {
+        double angle = SkyMath.celestialAngle(view.timeOfDay, view.partial) * TAU;
+        return new double[]{-Math.sin(angle), Math.cos(angle)};
+    }
+
+    void render(WorldView v, double seconds) {
+        view = v; time = seconds;
+        // The Nether and the End have no sun, moon or stars of this kind.
+        if (!nx.platform.overworld()) return;
+        if (constellations.enabled) constellations();
+        if (comet.enabled) comet();
+        if (halos.enabled) halos();
+        if (eclipse.enabled) eclipse();
+        if (lightning.enabled) lightning();
+        if (dusk.enabled) duskGlow();
+    }
+
+    // ---------------------------------------------------------------- halos
+
+    private void halos() {
+        double[] s = sun();
+        double d = WorldScene.skyRadius(view) * 0.93, power = halos.num("intensity");
+        double moonUp = clamp((-s[1] - 0.02) / 0.15), sunUp = halos.on("sun") ? clamp((s[1] - 0.02) / 0.15) : 0;
+        if (moonUp > 0.02) ring(-s[0], -s[1], d, power * moonUp * (0.45 + 0.55 * night()));
+        if (sunUp > 0.02) ring(s[0], s[1], d, power * sunUp * 0.55);
+    }
+
+    /** A 22 degree ring around a point in the sky, with a faint glow inside it. */
+    private void ring(double dx, double dy, double d, double alpha) {
+        double size = halos.num("size"), r = d * 0.404 * size, wide = r * 0.035;
+        double x = dx * d, y = dy * d;
+        int color = rgb(halos, "color");
+        q.glow(x, y, 0, d * 0.16 * size, argb(color, alpha * 0.4));
+        q.glow(x, y, 0, r, argb(color, alpha * 0.04));
+        if (halos.on("prismatic")) {
+            q.halo(x, y, 0, r * 0.985, wide, argb(0xFF9F8A, alpha * 0.34));
+            q.halo(x, y, 0, r * 1.02, wide * 1.2, argb(mix(0xFFF0A8, color, 0.3), alpha * 0.4));
+            q.halo(x, y, 0, r * 1.06, wide * 1.5, argb(0x9FC4FF, alpha * 0.34));
+        } else {
+            q.halo(x, y, 0, r, wide * 1.6, argb(color, alpha * 0.42));
+        }
+    }
+
+    // ---------------------------------------------------------------- eclipse
+
+    private void eclipse() {
+        double[] s = sun();
+        double seen = clamp((s[1] + 0.02) / 0.12);
+        if (seen <= 0.02) return;
+        double d = WorldScene.skyRadius(view) * 0.9, r = d * 0.155 * eclipse.num("size");
+        double cover = eclipse.on("auto") ? 0.5 + 0.5 * Math.cos(time * TAU / eclipse.num("cycle")) : eclipse.num("cover");
+        double x = s[0] * d, y = s[1] * d;
+        double total = clamp((cover - 0.82) / 0.18);
+        int color = rgb(eclipse, "color");
+        // Corona, only around totality: a soft glow and thin rays streaming outwards.
+        if (total > 0.01) {
+            q.glow(x, y, 0, r * 3.2, argb(color, seen * total * 0.35));
+            q.glow(x, y, 0, r * 1.7, argb(mix(color, 0xFFFFFF, 0.4), seen * total * 0.5));
+            for (int i = 0; i < 18; i++) {
+                double a = i * TAU / 18 + hash(i, 431) * 0.2, from = r * 1.02, to = r * (1.5 + 1.3 * hash(i, 432));
+                double[] p0 = q.onFace(x, y, 0, Math.cos(a) * from, Math.sin(a) * from), p1 = q.onFace(x, y, 0, Math.cos(a) * to, Math.sin(a) * to);
+                q.streak(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], r * 0.012, mix(color, 0xFFFFFF, 0.3), seen * total * 0.55, 0);
+            }
+        }
+        // The dark disc, slid sideways while the eclipse is partial.
+        double offset = (1 - cover) * r * 2.1 * (eclipse.on("auto") && Math.sin(time * TAU / eclipse.num("cycle")) < 0 ? -1 : 1);
+        double[] c = q.onFace(x, y, 0, offset, 0);
+        int dark = argb(0x05060B, seen);
+        int sides = 40;
+        for (int i = 0; i < sides; i++) {
+            double a = i * TAU / sides, b = (i + 1) * TAU / sides;
+            double[] pa = q.onFace(c[0], c[1], c[2], Math.cos(a) * r, Math.sin(a) * r), pb = q.onFace(c[0], c[1], c[2], Math.cos(b) * r, Math.sin(b) * r);
+            q.corner(c[0], c[1], c[2], dark); q.corner(c[0], c[1], c[2], dark);
+            q.corner(pb[0], pb[1], pb[2], dark); q.corner(pa[0], pa[1], pa[2], dark);
+        }
+        // A thin bright rim on the edge the sun still shows past.
+        if (total < 1) q.halo(c[0], c[1], c[2], r * 1.02, r * 0.05, argb(0xFFF1CF, seen * (1 - total) * 0.35));
+    }
+
+    // ---------------------------------------------------------------- comet
+
+    private static double[] skyPoint(double azimuth, double elevation, double radius) {
+        double flat = Math.cos(elevation) * radius;
+        return new double[]{Math.cos(azimuth) * flat, Math.sin(elevation) * radius, Math.sin(azimuth) * flat};
+    }
+
+    private void comet() {
+        double fade = clamp((night() - 0.1) / 0.6);
+        if (fade <= 0.02) return;
+        double period = comet.num("period"), life = period * 0.55, f, alpha;
+        int pass = (int) Math.floor(time / period);
+        if (comet.on("always")) {
+            f = 0.5 + 0.12 * Math.sin(time * 0.02); alpha = fade; pass = 0;
+        } else {
+            double t = time - pass * period;
+            if (t > life) return;
+            f = t / life; alpha = fade * Math.sin(Math.PI * f);
+        }
+        double d = WorldScene.skyRadius(view) * 0.95, size = comet.num("size");
+        double az = hash(pass, 401) * TAU + f * 0.7 * (hash(pass, 402) < 0.5 ? -1 : 1);
+        double el = Math.toRadians(28 + 34 * hash(pass, 403)) - f * 0.3;
+        double[] head = skyPoint(az, el, d);
+        // The tail points away from the sun.
+        double[] s = sun();
+        double tx = head[0] - s[0] * d, ty = head[1] - s[1] * d, tz = head[2];
+        double len = Math.sqrt(tx * tx + ty * ty + tz * tz);
+        tx /= len; ty /= len; tz /= len;
+        double tail = d * 0.3 * comet.num("tail");
+        int ion = rgb(comet, "color"), dust = comet.on("two_tone") ? rgb(comet, "color2") : mix(ion, 0xFFE2A8, 0.7);
+        // The straight ion tail, then a curved dust tail that bends away from it.
+        q.streak(head[0], head[1], head[2], head[0] + tx * tail, head[1] + ty * tail, head[2] + tz * tail, d * 0.0022 * size, ion, alpha * 0.85, 0);
+        double bx = head[0] + tx * tail * 0.45, by = head[1] + ty * tail * 0.45, bz = head[2] + tz * tail * 0.45;
+        double sx = ty * head[2] - tz * head[1], sy = tz * head[0] - tx * head[2], sz = tx * head[1] - ty * head[0];
+        double sl = Math.max(1e-6, Math.sqrt(sx * sx + sy * sy + sz * sz));
+        double bend = tail * 0.16 / sl;
+        q.streak(head[0], head[1], head[2], bx + sx * bend, by + sy * bend, bz + sz * bend, d * 0.003 * size, dust, alpha * 0.5, alpha * 0.18);
+        q.streak(bx + sx * bend, by + sy * bend, bz + sz * bend, head[0] + tx * tail * 0.8 + sx * bend * 2.6,
+                head[1] + ty * tail * 0.8 + sy * bend * 2.6, head[2] + tz * tail * 0.8 + sz * bend * 2.6, d * 0.0024 * size, dust, alpha * 0.18, 0);
+        q.glow(head[0], head[1], head[2], d * 0.04 * size, argb(ion, alpha * 0.3));
+        q.glow(head[0], head[1], head[2], d * 0.011 * size, argb(0xFFFFFF, alpha));
+    }
+
+    // ---------------------------------------------------------------- constellations
+
+    private void constellations() {
+        double fade = clamp((night() - 0.3) / 0.7);
+        if (fade <= 0.02) return;
+        int groups = (int) constellations.num("count"), color = rgb(constellations, "color");
+        double d = WorldScene.skyRadius(view) * 1.0, bright = constellations.num("brightness") * fade, lines = constellations.num("lines") * fade;
+        double turn = time * 0.002, cos = Math.cos(turn), sin = Math.sin(turn);
+        for (int g = 0; g < groups; g++) {
+            double az = (g + hash(g, 411) * 0.8) * TAU / groups, el = 0.35 + 0.8 * hash(g, 412);
+            int points = 5 + (int) (hash(g, 413) * 4);
+            double[][] star = new double[points][];
+            double a = az, e = el;
+            for (int k = 0; k < points; k++) {
+                a += (hash(g * 17 + k, 414) - 0.4) * 0.2; e = Math.max(0.12, Math.min(1.4, e + (hash(g * 17 + k, 415) - 0.5) * 0.22));
+                double[] p = skyPoint(a, e, d);
+                star[k] = new double[]{p[0] * cos - p[2] * sin, p[1], p[0] * sin + p[2] * cos};
+            }
+            for (int k = 0; k + 1 < points; k++) link(star[k], star[k + 1], d, color, lines * (0.6 + 0.4 * Math.sin(time * 0.6 + g + k)));
+            if (points >= 7) link(star[1], star[points - 2], d, color, lines * 0.5);
+            for (int k = 0; k < points; k++) {
+                double twinkle = 0.7 + 0.3 * Math.sin(time * (0.8 + hash(g * 17 + k, 416)) + k * 2.3 + g);
+                double big = k % 3 == 0 ? 1.6 : 1;
+                q.sparkle(star[k][0], star[k][1], star[k][2], d * 0.0042 * big, argb(mix(color, 0xFFFFFF, 0.6), bright * twinkle));
+                q.glow(star[k][0], star[k][1], star[k][2], d * 0.014 * big, argb(color, bright * twinkle * 0.2));
+            }
+        }
+    }
+
+    private void link(double[] a, double[] b, double d, int color, double alpha) {
+        if (a[1] < 0.02 * d && b[1] < 0.02 * d) return;
+        q.beam(a[0], a[1], a[2], b[0], b[1], b[2], d * 0.0012, d * 0.0012, argb(color, alpha * 0.6), argb(color, alpha * 0.6));
+    }
+
+    // ---------------------------------------------------------------- horizon glow
+
+    private void duskGlow() {
+        double[] s = sun();
+        double power = clamp(1 - Math.abs(s[1]) / 0.38) * dusk.num("intensity");
+        if (power <= 0.02) return;
+        double d = WorldScene.skyRadius(view) * 0.97, tall = 0.5 * dusk.num("height"), spread = dusk.num("spread");
+        double sunAz = s[0] >= 0 ? 0 : Math.PI;
+        // Warm at the horizon, pink above it, violet at the top; or one colour the player picked.
+        int[] palette = dusk.on("own") ? new int[]{rgb(dusk, "color"), rgb(dusk, "color"), rgb(dusk, "color")} : new int[]{0xFF8A3D, 0xFF5E9C, 0x7A4DFF};
+        int segments = 36;
+        double[] heights = {-0.03, tall * 0.35, tall * 0.7, tall};
+        for (int i = 0; i < segments; i++) {
+            double a0 = i * TAU / segments, a1 = (i + 1) * TAU / segments;
+            double w0 = weight(a0, sunAz, spread), w1 = weight(a1, sunAz, spread);
+            for (int band = 0; band < 3; band++) {
+                double lo = heights[band], hi = heights[band + 1];
+                // Strongest in the middle of the lowest band, fading out above.
+                double fadeLo = band == 0 ? 0.0 : (band == 1 ? 0.95 : 0.55), fadeHi = band == 0 ? 0.95 : (band == 1 ? 0.55 : 0.0);
+                int c = palette[band];
+                double[] p0 = skyPoint(a0, lo, d), p1 = skyPoint(a1, lo, d), p2 = skyPoint(a1, hi, d), p3 = skyPoint(a0, hi, d);
+                q.corner(p0[0], p0[1], p0[2], argb(c, power * w0 * (band == 0 ? 0.85 : fadeLo)));
+                q.corner(p1[0], p1[1], p1[2], argb(c, power * w1 * (band == 0 ? 0.85 : fadeLo)));
+                q.corner(p2[0], p2[1], p2[2], argb(c, power * w1 * fadeHi));
+                q.corner(p3[0], p3[1], p3[2], argb(c, power * w0 * fadeHi));
+            }
+        }
+        // The brightest part sits right where the sun goes down.
+        double[] glow = skyPoint(sunAz, 0.04, d);
+        q.glow(glow[0], glow[1], glow[2], d * 0.45 * dusk.num("height"), argb(palette[0], power * 0.28));
+    }
+
+    /** Full strength towards the sun, never quite zero on the far side. */
+    private static double weight(double az, double sunAz, double spread) {
+        double c = Math.max(0, Math.cos(az - sunAz));
+        return 0.25 + 0.75 * Math.pow(c, 1 + (1 - spread) * 4) ;
+    }
+
+    // ---------------------------------------------------------------- lightning
+
+    private void lightning() {
+        if (lightning.on("rain_only") && nx.platform.rain() < 0.3) return;
+        double gap = 7 / lightning.num("frequency"), slotF = time / gap;
+        int slot = (int) Math.floor(slotF);
+        double age = (slotF - slot) * gap - hash(slot, 421) * gap * 0.6;
+        if (age < 0 || age > 0.55 || hash(slot, 422) < 0.25) return;
+        double a = age < 0.07 ? age / 0.07 : Math.exp(-(age - 0.07) * 5.5);
+        a *= Math.sin(age * 70) > 0 ? 1 : 0.35;
+        double d = WorldScene.skyRadius(view) * 0.85, size = lightning.num("size"), az = hash(slot, 423) * TAU;
+        int color = rgb(lightning, "color");
+        int segments = 12;
+        double top = 0.72, bottom = -0.02, half = d * 0.0014 * size;
+        double[] prev = skyPoint(az, top, d);
+        for (int i = 1; i <= segments; i++) {
+            double t = i / (double) segments;
+            double ai = az + (i < segments ? (hash(slot * 31 + i, 424) - 0.5) * 0.06 * size : 0), ei = top + (bottom - top) * t;
+            double[] p = skyPoint(ai, ei, d);
+            q.streak(prev[0], prev[1], prev[2], p[0], p[1], p[2], half, color, a, a);
+            if (i == 5 || i == 8) {
+                double side = hash(slot * 31 + i, 425) < 0.5 ? -1 : 1;
+                double[] from = p, step;
+                for (int k = 1; k <= 4; k++) {
+                    step = skyPoint(ai + side * 0.025 * k * size + (hash(slot * 7 + k, 426) - 0.5) * 0.01, ei - 0.05 * k, d);
+                    q.streak(from[0], from[1], from[2], step[0], step[1], step[2], half * 0.6, color, a * (1 - k / 5.0), a * (1 - (k + 1) / 5.0));
+                    from = step;
+                }
+            }
+            prev = p;
+        }
+        double[] cloud = skyPoint(az, top, d);
+        q.glow(cloud[0], cloud[1], cloud[2], d * 0.34 * size, argb(color, a * 0.32));
+        q.glow(cloud[0], cloud[1], cloud[2], d * 0.14 * size, argb(0xFFFFFF, a * 0.35));
+    }
+}

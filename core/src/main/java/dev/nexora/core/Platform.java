@@ -34,6 +34,12 @@ public interface Platform {
     default int[] armorWear() { return new int[0]; }
     /** The world's time of day in ticks (0 is sunrise), or -1 if unknown. */
     default long worldTime() { return -1; }
+    /** How hard it is raining, 0..1. */
+    default float rain() { return 0; }
+    /** Vertical field of view in degrees. */
+    default float fov() { return 70; }
+    /** False in the Nether and the End, which have no sun, moon or stars of the usual kind. */
+    default boolean overworld() { return true; }
     /** Whether this game version can blur the world behind menus. */
     boolean supportsBlur();
 }

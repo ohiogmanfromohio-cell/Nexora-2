@@ -87,6 +87,12 @@ final class McPlatform implements Platform {
 
     public long worldTime() { return mc.world == null ? -1 : mc.world.getTimeOfDay(); }
 
+    public float rain() { return mc.world == null ? 0 : mc.world.getRainGradient(1); }
+
+    public float fov() { return mc.options.getFov().getValue(); }
+
+    public boolean overworld() { return mc.world == null || mc.world.getRegistryKey() == net.minecraft.world.World.OVERWORLD; }
+
     public float attackCooldown() {
         if (mc.player == null || mc.options.getAttackIndicator().getValue() != AttackIndicator.CROSSHAIR) return -1;
         float charge = mc.player.getAttackCooldownProgress(0);

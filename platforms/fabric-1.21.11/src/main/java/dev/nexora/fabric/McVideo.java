@@ -27,6 +27,8 @@ final class McVideo implements VideoOptions {
             case ENTITY_DISTANCE -> (int) Math.round(o.getEntityDistanceScaling().getValue() * 100);
             case BIOME_BLEND -> o.getBiomeBlendRadius().getValue();
             case TRANSPARENCY -> o.getImprovedTransparency().getValue() ? 1 : 0;
+            case SIMULATION_DISTANCE -> o.getSimulationDistance().getValue();
+            case WEATHER_RADIUS -> o.getWeatherRadius().getValue();
         };
     }
 
@@ -44,6 +46,8 @@ final class McVideo implements VideoOptions {
             case ENTITY_DISTANCE -> o.getEntityDistanceScaling().setValue(value / 100.0);
             case BIOME_BLEND -> o.getBiomeBlendRadius().setValue(value);
             case TRANSPARENCY -> o.getImprovedTransparency().setValue(value != 0);
+            case SIMULATION_DISTANCE -> o.getSimulationDistance().setValue(value);
+            case WEATHER_RADIUS -> o.getWeatherRadius().setValue(value);
         }
     }
 

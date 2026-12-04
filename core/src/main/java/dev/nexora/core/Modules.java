@@ -226,6 +226,77 @@ public final class Modules {
         m.add(slider("opacity", "Opacity", 0.5, 0.1, 1, 0.05));
     }
 
+    private void visuals065() {
+        Module m = module("sky_halos", "Sun and Moon Halos", "The soft ring of ice-crystal light around the moon and sun", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xDCE8FF));
+        m.add(new Setting.Toggle("prismatic", "Rainbow edge", true));
+        m.add(new Setting.Toggle("sun", "Also around the sun", true));
+        m.add(slider("size", "Size", 1, 0.5, 1.6, 0.05)); m.add(slider("intensity", "Intensity", 0.7, 0.2, 1, 0.05));
+
+        m = module("eclipse", "Eclipse", "The moon slides across the sun, with a glowing corona", Category.WORLD);
+        m.add(new Setting.Tint("color", "Corona color", 0xCFE0FF));
+        Setting.Toggle auto = m.add(new Setting.Toggle("auto", "Slowly passes over", true));
+        m.add(slider("cover", "Coverage", 1, 0.2, 1, 0.02)).visibleWhen(() -> !auto.value);
+        m.add(slider("cycle", "Pass takes (seconds)", 90, 30, 300, 10)).visibleWhen(() -> auto.value);
+        m.add(slider("size", "Size", 1, 0.7, 1.5, 0.05));
+
+        m = module("comet", "Comet", "A comet with a long glowing tail crossing the night sky", Category.WORLD);
+        m.add(new Setting.Tint("color", "Tail color", 0x8FD8FF)); twoTone(m, 0xFFE2A8);
+        m.add(slider("size", "Size", 1, 0.5, 2, 0.1)); m.add(slider("tail", "Tail length", 1, 0.4, 2, 0.1));
+        m.add(slider("period", "Passes every (seconds)", 150, 40, 600, 10));
+        m.add(new Setting.Toggle("always", "Stay in the sky", false));
+
+        m = module("constellations", "Constellations", "Star patterns joined by faint lines", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xBFD4FF));
+        m.add(slider("count", "Patterns", 6, 2, 12, 1)); m.add(slider("lines", "Line brightness", 0.5, 0.1, 1, 0.05));
+        m.add(slider("brightness", "Star brightness", 0.9, 0.3, 1, 0.05));
+
+        m = module("lightning", "Distant Lightning", "Far-off bolts and flashes in the clouds", Category.WORLD);
+        m.add(new Setting.Tint("color", "Color", 0xDCE6FF));
+        m.add(slider("frequency", "How often", 1, 0.3, 3, 0.1)); m.add(slider("size", "Size", 1, 0.5, 1.8, 0.1));
+        m.add(new Setting.Toggle("rain_only", "Only while it rains", true));
+
+        m = module("butterflies", "Butterflies", "Colorful butterflies fluttering around you by day", Category.VISUALS);
+        m.add(slider("amount", "Amount", 8, 2, 24, 1)); m.add(slider("size", "Size", 1, 0.6, 2.2, 0.1));
+        m.add(slider("speed", "Flutter speed", 1, 0.4, 2.5, 0.1));
+        m.add(new Setting.Toggle("night", "Also at night", false));
+
+        m = module("wind_lines", "Wind Lines", "Thin streaks showing the wind drifting past", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF));
+        m.add(slider("amount", "Amount", 18, 4, 40, 1)); m.add(slider("length", "Length", 2.4, 1, 5, 0.1));
+        m.add(slider("speed", "Speed", 1, 0.3, 3, 0.1)); m.add(slider("opacity", "Opacity", 0.55, 0.1, 1, 0.05));
+        Setting.Toggle shift = m.add(new Setting.Toggle("shift", "Wind slowly changes direction", true));
+        m.add(slider("direction", "Direction", 45, 0, 355, 5)).visibleWhen(() -> !shift.value);
+
+        m = module("breath", "Frosty Breath", "Little clouds of breath in front of you", Category.PLAYER);
+        m.add(new Setting.Tint("color", "Color", 0xF2F7FF));
+        m.add(slider("interval", "Every (seconds)", 3.4, 2, 7, 0.2)); m.add(slider("size", "Size", 1, 0.5, 2, 0.1));
+        m.add(new Setting.Toggle("cold", "Only at night or in the rain", true));
+
+        m = module("lens_flare", "Lens Flare", "Light streaks and soft rings when you look at the sun", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xFFE3B0));
+        m.add(slider("strength", "Intensity", 0.6, 0.1, 1, 0.05)); m.add(slider("size", "Size", 1, 0.5, 1.8, 0.1));
+        m.add(new Setting.Toggle("streak", "Horizontal streak", true));
+        m.add(new Setting.Toggle("ghosts", "Ghost rings", true));
+
+        m = module("dusk_glow", "Horizon Glow", "A band of sunrise and sunset color around the whole horizon", Category.WORLD);
+        Setting.Toggle own = m.add(new Setting.Toggle("own", "Use my own color", false));
+        m.add(new Setting.Tint("color", "Color", 0xFF8A3D)).visibleWhen(() -> own.value);
+        m.add(slider("intensity", "Intensity", 0.6, 0.1, 1, 0.05)); m.add(slider("height", "Height", 1, 0.5, 2, 0.1));
+        m.add(slider("spread", "Spread around you", 0.7, 0.2, 1, 0.05));
+
+        m = module("film_grain", "Film Grain", "A fine moving grain over the whole picture", Category.VISUALS);
+        m.add(slider("amount", "Amount", 140, 40, 400, 10)); m.add(slider("size", "Grain size", 1, 0.5, 2.5, 0.1));
+        m.add(slider("opacity", "Opacity", 0.18, 0.05, 0.5, 0.01));
+        m.add(new Setting.Toggle("tinted", "Warm tint", false));
+
+        m = module("raindrops", "Screen Raindrops", "Drops that run down the screen while it rains", Category.VISUALS);
+        m.add(new Setting.Tint("color", "Color", 0xD6E8FF));
+        m.add(slider("amount", "Drops", 26, 6, 60, 1)); m.add(slider("size", "Size", 1, 0.6, 2, 0.1));
+        m.add(slider("opacity", "Opacity", 0.5, 0.1, 1, 0.05));
+        m.add(new Setting.Toggle("rain_only", "Only while it rains", true));
+    }
+
     /** Colour presets shared by the three auroras; Custom shows two colour pickers. */
     private static void auroraColors(Module m, String preset) {
         Setting.Choice choice = m.add(new Setting.Choice("preset", "Preset", preset,
@@ -287,12 +358,19 @@ public final class Modules {
         m.add(slider("distance", "Render distance (max)", 6, 2, 12, 1));
         m.add(new Setting.Toggle("uncap", "VSync off, no FPS limit", true));
         m.add(new Setting.Toggle("details", "Less world detail", true));
+        Setting.Toggle distant = m.add(new Setting.Toggle("distant", "Smaller simulation and weather range", true));
+        m.add(slider("simulation", "Simulation distance (max)", 5, 5, 12, 1)).visibleWhen(() -> distant.value);
         m.add(new Setting.Toggle("particles", "Minimal particles", true));
         m.add(new Setting.Toggle("graphics", "Fast graphics", true));
         m.add(new Setting.Toggle("lighting", "Smooth lighting off", true));
         m.add(new Setting.Toggle("shadows", "Entity shadows off", true));
         m.add(new Setting.Toggle("clouds", "Clouds off", true));
         m.add(new Setting.Toggle("effects", "Pause NEXORA effects", true));
+
+        m = module("adaptive_fps", "Adaptive FPS", "Lowers render distance when FPS drops and raises it back when there is room", Category.VISUALS);
+        m.add(slider("target", "Target FPS", 60, 30, 240, 5)); m.add(slider("min", "Lowest render distance", 6, 2, 16, 1));
+        m.add(slider("tolerance", "Wait until this far below (%)", 15, 5, 30, 1));
+        m.add(new Setting.Toggle("relief", "Pause NEXORA effects while below target", true));
 
         m = module("drift", "Drift", "Wireframe shapes and motes floating in the world", Category.VISUALS);
         m.add(new Setting.Choice("shape", "Shape", "Mixed", "Mixed", "Cubes", "Diamonds", "Motes", "Stars", "Hearts",
@@ -302,6 +380,7 @@ public final class Modules {
 
         hitboxes();
         visuals064();
+        visuals065();
 
         m = module("bloom", "Bloom", "Soft glow around the HUD, dimmed in the dark", Category.VISUALS);
         m.add(tint()); m.add(slider("intensity", "Intensity", 0.4, 0.1, 1, 0.05)); m.add(new Setting.Toggle("hud", "HUD halo", true));

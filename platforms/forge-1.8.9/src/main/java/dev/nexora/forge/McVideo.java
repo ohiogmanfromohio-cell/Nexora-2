@@ -12,7 +12,8 @@ final class McVideo implements VideoOptions {
 
     @Override public boolean supports(Option option) {
         return option != Option.ENTITY_SHADOWS && option != Option.ENTITY_DISTANCE && option != Option.BIOME_BLEND
-                && option != Option.TRANSPARENCY;
+                && option != Option.TRANSPARENCY
+                && option != Option.SIMULATION_DISTANCE && option != Option.WEATHER_RADIUS;
     }
 
     @Override public int read(Option option) {

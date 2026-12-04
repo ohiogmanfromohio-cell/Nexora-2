@@ -88,6 +88,9 @@ final class McPlatform implements Platform {
     }
 
     @Override public long worldTime() { return mc.theWorld == null ? -1 : mc.theWorld.getWorldTime(); }
+    @Override public float rain() { return mc.theWorld == null ? 0 : mc.theWorld.getRainStrength(1f); }
+    @Override public float fov() { return mc.gameSettings.fovSetting; }
+    @Override public boolean overworld() { return mc.theWorld == null || mc.theWorld.provider.getDimensionId() == 0; }
     @Override public float attackCooldown() { return -1; }
 
     @Override public boolean isOnline(String name) {

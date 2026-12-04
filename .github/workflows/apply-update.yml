@@ -1,0 +1,39 @@
+name: Apply NEXORA update
+# Upload nexora-update.zip to the root of the repo and this unpacks it into core/ and platforms/,
+# deletes the zip, commits, and starts the build.
+on:
+  push:
+    paths:
+      - 'nexora-update.zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the update
+        run: |
+          if [ ! -f nexora-update.zip ]; then echo "No nexora-update.zip, nothing to do"; exit 0; fi
+          rm -rf /tmp/update && mkdir /tmp/update
+          unzip -oq nexora-update.zip -d /tmp/update
+          mkdir -p core platforms
+          cp -r /tmp/update/core/. core/
+          cp -r /tmp/update/platforms/. platforms/
+          # Old files from earlier versions that were merged into other files.
+          rm -f core/src/main/java/dev/nexora/core/fx/Weather.java core/src/main/java/dev/nexora/core/fx/PayDayArt.java
+          git rm -q --ignore-unmatch nexora-update.zip
+          rm -f nexora-update.zip
+          git config user.name "nexora-update"
+          git config user.email "nexora-update@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; else
+            git commit -qm "Apply NEXORA update"
+            git push
+            gh workflow run build.yml --ref "${GITHUB_REF_NAME}" || echo "Start the Build workflow by hand from the Actions tab"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          
